@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import css from '../index.css?raw';
 import { mockMatchMedia } from '../test/matchMedia';
@@ -13,9 +14,11 @@ function renderPicker(width: number) {
   const onPick = vi.fn();
   const onClose = vi.fn();
   render(
-    <MapsProvider provider={provider}>
-      <PlacePicker title="ต้นทาง" initial={null} onPick={onPick} onClose={onClose} />
-    </MapsProvider>,
+    <MemoryRouter>
+      <MapsProvider provider={provider}>
+        <PlacePicker title="ต้นทาง" initial={null} onPick={onPick} onClose={onClose} />
+      </MapsProvider>
+    </MemoryRouter>,
   );
   return { provider, onPick, onClose };
 }
@@ -84,9 +87,11 @@ describe('PlacePicker', () => {
     mockMatchMedia(1024);
     const provider = createMockMapProvider();
     render(
-      <MapsProvider provider={provider}>
-        <PlacePicker title="ปลายทาง" initial={null} onPick={() => undefined} onClose={() => undefined} />
-      </MapsProvider>,
+      <MemoryRouter>
+        <MapsProvider provider={provider}>
+          <PlacePicker title="ปลายทาง" initial={null} onPick={() => undefined} onClose={() => undefined} />
+        </MapsProvider>
+      </MemoryRouter>,
     );
     expect(screen.getAllByTestId('place-picker').at(-1)).toHaveAttribute('data-mode', 'modal');
     expect(screen.getByTestId('place-picker-backdrop')).toBeInTheDocument();
@@ -100,26 +105,28 @@ describe('PlacePicker', () => {
     const provider = createMockMapProvider();
     const onPick = vi.fn();
     render(
-      <MapsProvider provider={provider}>
-        <PlacePicker
-          title="จุดลงของคุณ"
-          initial={null}
-          routeOverlay={{
-            points: [origin, dest],
-            labels: ['1. กรุงเทพฯ', '2. อยุธยา'],
-          }}
-          maxDetourKm={5}
-          detourForPin={(pin) =>
-            detourFloorKm({
-              pickup: origin,
-              destination: dest,
-              riderDest: pin,
-            })
-          }
-          onPick={onPick}
-          onClose={() => undefined}
-        />
-      </MapsProvider>,
+      <MemoryRouter>
+        <MapsProvider provider={provider}>
+          <PlacePicker
+            title="จุดลงของคุณ"
+            initial={null}
+            routeOverlay={{
+              points: [origin, dest],
+              labels: ['1. กรุงเทพฯ', '2. อยุธยา'],
+            }}
+            maxDetourKm={5}
+            detourForPin={(pin) =>
+              detourFloorKm({
+                pickup: origin,
+                destination: dest,
+                riderDest: pin,
+              })
+            }
+            onPick={onPick}
+            onClose={() => undefined}
+          />
+        </MapsProvider>
+      </MemoryRouter>,
     );
     await waitFor(() => expect(screen.getByTestId('mock-map')).toBeInTheDocument());
     expect(provider.lastFitBounds).toEqual([origin, dest]);

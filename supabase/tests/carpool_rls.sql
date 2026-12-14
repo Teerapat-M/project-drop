@@ -95,6 +95,15 @@ begin
      or has_function_privilege('authenticated', 'private.carpool_reject_past_depart()', 'EXECUTE') then
     raise exception 'anon/authenticated must not EXECUTE private.carpool_reject_past_depart()';
   end if;
+  if exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'private'
+      and p.proname = 'carpool_reject_past_depart'
+      and p.prosecdef
+  ) then
+    raise exception 'carpool_reject_past_depart must not be SECURITY DEFINER';
+  end if;
 end $$;
 
 -- Intentional RPCs stay executable by authenticated; anon has none.
@@ -3879,8 +3888,8 @@ begin
   exception
     when others then
       msg := sqlerrm;
-      if msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
-        raise exception 'past insert message: %', msg;
+      if sqlstate <> '22007' or msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
+        raise exception 'past insert: % %', sqlstate, msg;
       end if;
   end;
   perform tests.ok('insert past depart_at raises Thai');
@@ -3904,8 +3913,8 @@ begin
   exception
     when others then
       msg := sqlerrm;
-      if msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
-        raise exception 'past update message: %', msg;
+      if sqlstate <> '22007' or msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
+        raise exception 'past update: % %', sqlstate, msg;
       end if;
   end;
   perform tests.ok('update depart_at into the past raises Thai');
@@ -3942,6 +3951,50 @@ begin
     raise exception 'discover must hide past depart_at, got %', n;
   end if;
   perform tests.ok('discover excludes past depart_at');
+
+  begin
+    insert into public.carpool_trips (
+      owner_id, kind, vehicle_type, car_icon,
+      trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+      pickup_label, pickup_lat, pickup_lng,
+      dest_label, dest_lat, dest_lng, depart_at, status
+    ) values (
+      uid, 'private', 'sedan', 'sedan',
+      100, 50, 50, 12,
+      'กรุงเทพฯ', 13.75, 100.5,
+      'อยุธยา', 14.35, 100.57, 'infinity'::timestamptz, 'open'
+    );
+    raise exception 'expected infinity depart reject';
+  exception
+    when others then
+      msg := sqlerrm;
+      if sqlstate <> '22007' or msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
+        raise exception 'infinity insert: % %', sqlstate, msg;
+      end if;
+  end;
+  perform tests.ok('infinity depart_at raises 22007');
+
+  begin
+    insert into public.carpool_trips (
+      owner_id, kind, vehicle_type, car_icon,
+      trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+      pickup_label, pickup_lat, pickup_lng,
+      dest_label, dest_lat, dest_lng, depart_at, status
+    ) values (
+      uid, 'private', 'sedan', 'sedan',
+      100, 50, 50, 12,
+      'กรุงเทพฯ', 13.75, 100.5,
+      'อยุธยา', 14.35, 100.57, '-infinity'::timestamptz, 'open'
+    );
+    raise exception 'expected -infinity depart reject';
+  exception
+    when others then
+      msg := sqlerrm;
+      if sqlstate <> '22007' or msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
+        raise exception '-infinity insert: % %', sqlstate, msg;
+      end if;
+  end;
+  perform tests.ok('-infinity depart_at raises 22007');
 end $$;
 
 do $$
@@ -3949,7 +4002,7 @@ declare
   n int;
 begin
   select count(*) into n from tests.passed;
-  if n < 97 then
+  if n < 99 then
     raise exception 'too few behavioral RLS cases: %', n;
   end if;
   raise notice 'carpool behavioral RLS cases passed: %', n;

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   installMapsAuthFailureHook,
   isMapsAuthFailed,
+  mapsErrorIsAuthFailure,
   markMapsAuthFailed,
   resetMapsAuthFailure,
   subscribeMapsAuthFailure,
@@ -24,15 +25,44 @@ describe('mapsAuth', () => {
     unsub();
   });
 
-  it('setAt / RefererNotAllowedMapError window errors also fail closed', () => {
+  it('setAt from Maps scripts fail closed; setAt from other origins does not', () => {
+    expect(
+      mapsErrorIsAuthFailure(
+        "Uncaught TypeError: Cannot read properties of undefined (reading 'setAt')",
+        'https://maps.googleapis.com/maps/api/js',
+      ),
+    ).toBe(true);
+    expect(
+      mapsErrorIsAuthFailure(
+        "Uncaught TypeError: Cannot read properties of undefined (reading 'setAt')",
+        'https://maps.gstatic.com/maps-api-v3/map.js',
+      ),
+    ).toBe(true);
+    expect(
+      mapsErrorIsAuthFailure(
+        "Uncaught TypeError: Cannot read properties of undefined (reading 'setAt')",
+        '/assets/app.js',
+      ),
+    ).toBe(false);
+
     installMapsAuthFailureHook();
     window.dispatchEvent(
       new ErrorEvent('error', {
         message: "Uncaught TypeError: Cannot read properties of undefined (reading 'setAt')",
+        filename: 'https://example.com/app.js',
+      }),
+    );
+    expect(isMapsAuthFailed()).toBe(false);
+    window.dispatchEvent(
+      new ErrorEvent('error', {
+        message: "Uncaught TypeError: Cannot read properties of undefined (reading 'setAt')",
+        filename: 'https://maps.googleapis.com/maps/api/js',
       }),
     );
     expect(isMapsAuthFailed()).toBe(true);
-    resetMapsAuthFailure();
+  });
+
+  it('named Maps auth errors fail closed without a filename', () => {
     installMapsAuthFailureHook();
     window.dispatchEvent(new ErrorEvent('error', { message: 'RefererNotAllowedMapError' }));
     expect(isMapsAuthFailed()).toBe(true);

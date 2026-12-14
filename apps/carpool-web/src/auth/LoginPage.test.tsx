@@ -70,6 +70,21 @@ describe('LoginPage email link', () => {
       expect(screen.getByTestId('login-hint')).toHaveTextContent('เช็กอีเมลแล้วกดลิงก์เพื่อเข้าสู่ระบบ');
     });
     expect(signInWithOtp).toHaveBeenCalled();
+    expect(signInWithOtp.mock.calls[0][0].options.emailRedirectTo).toBe(
+      `${window.location.origin}/`,
+    );
+  });
+
+  it('keeps a validated ?next= on the magic-link redirect', async () => {
+    renderLogin('/login?next=/my-trips');
+    fireEvent.change(screen.getByLabelText('อีเมล'), { target: { value: 'you@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ส่งลิงก์เข้าสู่ระบบทางอีเมล' }));
+    await waitFor(() => {
+      expect(signInWithOtp).toHaveBeenCalled();
+    });
+    expect(signInWithOtp.mock.calls[0][0].options.emailRedirectTo).toBe(
+      `${window.location.origin}/my-trips`,
+    );
   });
 
   it('maps Invalid login credentials to Thai', async () => {

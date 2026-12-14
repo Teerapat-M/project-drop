@@ -58,7 +58,7 @@ export function LoginPage() {
     setBusy(true);
     const { error: otpError } = await supabase.auth.signInWithOtp({
       email: email.trim(),
-      options: { emailRedirectTo: window.location.origin },
+      options: { emailRedirectTo: `${window.location.origin}${safeNextPath(next)}` },
     });
     setBusy(false);
     if (otpError) setError(thaiAuthError(otpError));

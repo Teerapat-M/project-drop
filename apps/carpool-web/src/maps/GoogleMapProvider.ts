@@ -20,6 +20,10 @@ import {
 } from './googleMapsApi';
 import { installMapsAuthFailureHook, isMapsAuthFailed, markMapsAuthFailed } from './mapsAuth';
 
+function warnMaps(where: string, err: unknown): void {
+  console.warn(`[maps] ${where}`, err);
+}
+
 type Listener = { remove: () => void };
 
 type GMap = {
@@ -264,7 +268,8 @@ export class GoogleMapProvider implements MapProvider {
         },
       );
     });
-    } catch {
+    } catch (err) {
+      warnMaps('autocomplete', err);
       return [];
     }
   }
@@ -308,7 +313,8 @@ export class GoogleMapProvider implements MapProvider {
         },
       );
     });
-    } catch {
+    } catch (err) {
+      warnMaps('placeDetails', err);
       return { ...FALLBACK_ORIGIN, address: '' };
     }
   }
@@ -334,7 +340,8 @@ export class GoogleMapProvider implements MapProvider {
         resolve(results[0].formatted_address ?? '');
       });
     });
-    } catch {
+    } catch (err) {
+      warnMaps('reverseGeocode', err);
       return '';
     }
   }
@@ -369,8 +376,8 @@ export class GoogleMapProvider implements MapProvider {
           };
         }
       }
-    } catch {
-      // CORS / network — fall through to DirectionsService
+    } catch (err) {
+      warnMaps('routesApi', err);
     }
     return this.directionsFallback(points);
   }
@@ -413,11 +420,13 @@ export class GoogleMapProvider implements MapProvider {
               });
             },
           );
-        } catch {
+        } catch (err) {
+          warnMaps('directionsRoute', err);
           resolve({ distanceKm: 0 });
         }
       });
-    } catch {
+    } catch (err) {
+      warnMaps('directionsFallback', err);
       return { distanceKm: 0 };
     }
   }
@@ -464,7 +473,8 @@ export class GoogleMapProvider implements MapProvider {
             if (encodedPolyline && maps.geometry?.encoding?.decodePath) {
               decoded = maps.geometry.encoding.decodePath(encodedPolyline) ?? decoded;
             }
-          } catch {
+          } catch (err) {
+            warnMaps('decodePath', err);
             decoded = [...points];
           }
           if (!decoded.length) return;
@@ -478,11 +488,12 @@ export class GoogleMapProvider implements MapProvider {
           } else {
             line.setPath?.(decoded);
           }
-        } catch {
+        } catch (err) {
+          warnMaps('setPath', err);
           try {
             line?.setMap(null);
-          } catch {
-            /* ignore broken polyline */
+          } catch (inner) {
+            warnMaps('setPath.clear', inner);
           }
           line = null;
         }
@@ -501,8 +512,8 @@ export class GoogleMapProvider implements MapProvider {
         setCenter: (coord) => {
           try {
             map.setCenter(coord);
-          } catch {
-            /* map rejected */
+          } catch (err) {
+            warnMaps('setCenter', err);
           }
         },
         setPath,
@@ -513,22 +524,23 @@ export class GoogleMapProvider implements MapProvider {
             const bounds = new Bounds();
             for (const p of points) bounds.extend(p);
             map.fitBounds(bounds);
-          } catch {
-            /* bounds failed */
+          } catch (err) {
+            warnMaps('fitBounds', err);
           }
         },
         destroy: () => {
           listeners.forEach((l) => l.remove());
           try {
             line?.setMap(null);
-          } catch {
-            /* ignore */
+          } catch (err) {
+            warnMaps('destroy.line', err);
           }
           container.replaceChildren();
         },
       };
       return inst;
-    } catch {
+    } catch (err) {
+      warnMaps('renderMap', err);
       markMapsAuthFailed();
       return inert();
     }
@@ -574,20 +586,21 @@ export class GoogleMapProvider implements MapProvider {
         setPosition: (coord) => {
           try {
             marker.setPosition(coord);
-          } catch {
-            /* marker dead */
+          } catch (err) {
+            warnMaps('marker.setPosition', err);
           }
         },
         destroy: () => {
           drag?.remove();
           try {
             marker.setMap(null);
-          } catch {
-            /* ignore */
+          } catch (err) {
+            warnMaps('marker.destroy', err);
           }
         },
       };
-    } catch {
+    } catch (err) {
+      warnMaps('renderMarker', err);
       return noop;
     }
   }

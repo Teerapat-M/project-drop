@@ -6,6 +6,11 @@ const listeners = new Set<Listener>();
 let failed = false;
 let hooked = false;
 
+const MAPS_ORIGIN = /maps\.googleapis\.com|maps\.gstatic\.com/i;
+const NAMED_MAPS_ERROR =
+  /RefererNotAllowedMapError|InvalidKeyMapError|ApiNotActivatedMapError|gm_authFailure/i;
+const SET_AT = /Cannot read properties of undefined \(reading 'setAt'\)/i;
+
 export function isMapsAuthFailed(): boolean {
   return failed;
 }
@@ -26,10 +31,15 @@ export function subscribeMapsAuthFailure(fn: Listener): () => void {
   };
 }
 
-function looksLikeMapsFailure(message: string): boolean {
-  return /RefererNotAllowedMapError|InvalidKeyMapError|ApiNotActivatedMapError|gm_authFailure|Cannot read properties of undefined \(reading 'setAt'\)/i.test(
-    message,
-  );
+export function isMapsScriptOrigin(source: string): boolean {
+  return MAPS_ORIGIN.test(source);
+}
+
+/** Named Maps auth errors, or setAt only when the stack/filename is Maps JS. */
+export function mapsErrorIsAuthFailure(message: string, source = ''): boolean {
+  if (NAMED_MAPS_ERROR.test(message)) return true;
+  if (SET_AT.test(message) && isMapsScriptOrigin(source)) return true;
+  return false;
 }
 
 export function installMapsAuthFailureHook(): void {
@@ -42,8 +52,11 @@ export function installMapsAuthFailureHook(): void {
     prev?.();
   };
   window.addEventListener('error', (event) => {
-    const msg = String(event.message ?? event.error ?? '');
-    if (looksLikeMapsFailure(msg)) markMapsAuthFailed();
+    const err = event.error;
+    const stack = err instanceof Error ? (err.stack ?? '') : '';
+    const source = `${event.filename ?? ''} ${stack}`;
+    const msg = String(event.message ?? err ?? '');
+    if (mapsErrorIsAuthFailure(msg, source)) markMapsAuthFailed();
   });
 }
 

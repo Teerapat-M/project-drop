@@ -1,7 +1,12 @@
 import { useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { ErrorBoundary, MapCrashFallback } from '../components/ErrorBoundary';
 import type { LatLng, MapInstance, MarkerInstance } from './MapProvider';
 import { useMapProvider } from './MapsProvider';
+
+function warnMap(where: string, err: unknown): void {
+  console.warn(`[MapView] ${where}`, err);
+}
 
 type MarkerSpec = {
   id: string;
@@ -32,8 +37,9 @@ type Props = {
 };
 
 export function MapView(props: Props) {
+  const location = useLocation();
   return (
-    <ErrorBoundary fallback={<MapCrashFallback />}>
+    <ErrorBoundary fallback={<MapCrashFallback />} resetKey={location.key}>
       <MapCanvas {...props} />
     </ErrorBoundary>
   );
@@ -116,11 +122,13 @@ function MapCanvas({
             map.fitBounds(fitPts);
           }
           syncMarkers(map);
-        } catch {
-          /* missing Map / polyline — keep the empty host */
+        } catch (err) {
+          warnMap('renderMap', err);
         }
       })
-      .catch(() => undefined);
+      .catch((err) => {
+        warnMap('load', err);
+      });
     return () => {
       dead = true;
       markerRef.current.forEach((m) => m.destroy());
@@ -135,8 +143,8 @@ function MapCanvas({
     if (fitToPath && fitPts.length >= 2) return;
     try {
       mapRef.current?.setCenter(center);
-    } catch {
-      /* map rejected */
+    } catch (err) {
+      warnMap('setCenter', err);
     }
   }, [center, fitToPath, path, markers]);
 
@@ -147,8 +155,8 @@ function MapCanvas({
       map.setPath(path ?? [], encodedPolyline);
       const fitPts = fitPoints(path, markers);
       if (fitToPath && fitPts.length >= 2) map.fitBounds(fitPts);
-    } catch {
-      /* polyline / bounds rejected */
+    } catch (err) {
+      warnMap('setPath', err);
     }
   }, [path, encodedPolyline, fitToPath, markers]);
 
@@ -157,8 +165,8 @@ function MapCanvas({
     if (!map) return;
     try {
       syncMarkers(map);
-    } catch {
-      /* marker update rejected */
+    } catch (err) {
+      warnMap('syncMarkers', err);
     }
   }, [markers, provider]);
 

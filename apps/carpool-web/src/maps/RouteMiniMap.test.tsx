@@ -1,4 +1,6 @@
+import type { ReactElement } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FallbackMapProvider } from './MapProvider';
 import { MapsProvider } from './MapsProvider';
@@ -6,6 +8,10 @@ import { RouteMiniMap } from './RouteMiniMap';
 import { resetRouteCache } from './routeCache';
 import { mockMatchMedia } from '../test/matchMedia';
 import { createMockMapProvider, MOCK_DEST, MOCK_PLACE } from '../test/mockMapProvider';
+
+function renderMap(ui: ReactElement) {
+  return render(<MemoryRouter>{ui}</MemoryRouter>);
+}
 
 describe('RouteMiniMap', () => {
   afterEach(() => {
@@ -15,7 +21,7 @@ describe('RouteMiniMap', () => {
 
   it('does not load Maps JS until origin and destination exist', () => {
     const provider = createMockMapProvider();
-    render(
+    renderMap(
       <MapsProvider provider={provider}>
         <RouteMiniMap origin={null} destination={null} />
       </MapsProvider>,
@@ -28,7 +34,7 @@ describe('RouteMiniMap', () => {
   it('debounces, caches, and reports km used by computeFare (12 km → 84 ฿)', async () => {
     const provider = createMockMapProvider();
     const onKm = vi.fn();
-    render(
+    renderMap(
       <MapsProvider provider={provider}>
         <RouteMiniMap origin={MOCK_PLACE} destination={MOCK_DEST} onKm={onKm} />
       </MapsProvider>,
@@ -43,7 +49,7 @@ describe('RouteMiniMap', () => {
 
   it('keeps saved waypoints in order on the main path', async () => {
     const provider = createMockMapProvider();
-    render(
+    renderMap(
       <MapsProvider provider={provider}>
         <RouteMiniMap
           origin={MOCK_PLACE}
@@ -59,7 +65,7 @@ describe('RouteMiniMap', () => {
   it('opens a full-screen route dialog from the cached polyline without a second Routes call', async () => {
     mockMatchMedia(390);
     const provider = createMockMapProvider();
-    render(
+    renderMap(
       <MapsProvider provider={provider}>
         <RouteMiniMap origin={MOCK_PLACE} destination={MOCK_DEST} />
       </MapsProvider>,
@@ -77,7 +83,7 @@ describe('RouteMiniMap', () => {
     const provider = new FallbackMapProvider();
     const load = vi.spyOn(provider, 'load');
     const onKm = vi.fn();
-    render(
+    renderMap(
       <MapsProvider provider={provider}>
         <RouteMiniMap origin={MOCK_PLACE} destination={MOCK_DEST} onKm={onKm} />
       </MapsProvider>,

@@ -6,36 +6,46 @@
 --
 -- Existing rows with a past depart_at stay as they are. Updates that do not
 -- change depart_at still succeed. Insert of a past time, or an update that
--- sets depart_at to the past, raises Thai.
+-- sets depart_at to the past, raises Thai with SQLSTATE 22007.
+-- Infinity / -infinity are rejected the same way. Comparison is minute precision
+-- (aligned with the create-trip datetime-local field).
 --
--- SECURITY DEFINER helpers in private, search_path ''. Trigger functions
--- get no EXECUTE grant. Add nothing to Realtime. No explicit BEGIN/COMMIT.
+-- Trigger is INVOKER (NEW-row check only). search_path ''. No EXECUTE grant.
+-- Discover stays SECURITY DEFINER. Add nothing to Realtime. No explicit BEGIN/COMMIT.
 
-create or replace function private.carpool_reject_past_depart()
+drop trigger if exists carpool_trips_depart_future on public.carpool_trips;
+drop function if exists private.carpool_reject_past_depart();
+
+create function private.carpool_reject_past_depart()
 returns trigger
 language plpgsql
-security definer
 set search_path = ''
 as $$
 begin
+  if new.depart_at = 'infinity'::timestamptz
+     or new.depart_at = '-infinity'::timestamptz then
+    raise exception 'เวลาออกเดินทางต้องเป็นอนาคต' using errcode = '22007';
+  end if;
+
   if tg_op = 'INSERT' then
-    if new.depart_at <= pg_catalog.now() then
-      raise exception 'เวลาออกเดินทางต้องเป็นอนาคต';
+    if pg_catalog.date_trunc('minute', new.depart_at)
+       <= pg_catalog.date_trunc('minute', pg_catalog.now()) then
+      raise exception 'เวลาออกเดินทางต้องเป็นอนาคต' using errcode = '22007';
     end if;
   elsif new.depart_at is distinct from old.depart_at
-     and new.depart_at <= pg_catalog.now() then
-    raise exception 'เวลาออกเดินทางต้องเป็นอนาคต';
+     and pg_catalog.date_trunc('minute', new.depart_at)
+       <= pg_catalog.date_trunc('minute', pg_catalog.now()) then
+    raise exception 'เวลาออกเดินทางต้องเป็นอนาคต' using errcode = '22007';
   end if;
   return new;
 end;
 $$;
 
 comment on function private.carpool_reject_past_depart() is
-  'Trigger: reject insert of past depart_at, or update that moves depart_at into the past. Existing past rows are left alone.';
+  'Trigger (invoker): reject insert of past/infinite depart_at, or update that moves depart_at into the past. Existing past rows are left alone. SQLSTATE 22007.';
 
 revoke all on function private.carpool_reject_past_depart() from public, anon, authenticated;
 
-drop trigger if exists carpool_trips_depart_future on public.carpool_trips;
 create trigger carpool_trips_depart_future
   before insert or update on public.carpool_trips
   for each row

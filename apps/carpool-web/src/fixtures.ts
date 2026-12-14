@@ -12,6 +12,15 @@ import type {
 const TAXI_ID = 'demo-taxi-12km';
 const PRIVATE_ID = 'demo-private-12km';
 
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+/** ISO timestamp offset from now so demo data does not rot. */
+export function fromNow(offsetMs: number, now = Date.now()): string {
+  return new Date(now + offsetMs).toISOString();
+}
+
 export const DEMO_TRIPS: TripCard[] = [
   {
     id: 'demo-mint',
@@ -19,7 +28,7 @@ export const DEMO_TRIPS: TripCard[] = [
     vehicle_type: 'sedan',
     car_icon: 'sedan',
     route_km: 32,
-    depart_at: '2027-03-12T09:30:00+07:00',
+    depart_at: fromNow(1 * DAY),
     status: 'open',
     pickup_label: 'เชียงใหม่',
     dest_label: 'ลำพูน',
@@ -43,7 +52,7 @@ export const DEMO_TRIPS: TripCard[] = [
     vehicle_type: 'hatch',
     car_icon: 'hatch',
     route_km: 150,
-    depart_at: '2027-03-13T06:00:00+07:00',
+    depart_at: fromNow(2 * DAY),
     status: 'open',
     pickup_label: 'กรุงเทพฯ',
     dest_label: 'พัทยา',
@@ -64,7 +73,7 @@ export const DEMO_TRIPS: TripCard[] = [
     vehicle_type: 'pickup',
     car_icon: 'pickup',
     route_km: 120,
-    depart_at: '2027-03-14T09:00:00+07:00',
+    depart_at: fromNow(3 * DAY),
     status: 'open',
     pickup_label: 'ขอนแก่น',
     dest_label: 'อุดรธานี',
@@ -85,7 +94,7 @@ export const DEMO_TRIPS: TripCard[] = [
     vehicle_type: 'sedan',
     car_icon: 'sedan',
     route_km: 250,
-    depart_at: '2027-03-15T07:30:00+07:00',
+    depart_at: fromNow(4 * DAY),
     status: 'full',
     pickup_label: 'กรุงเทพฯ',
     dest_label: 'นครราชสีมา',
@@ -106,7 +115,7 @@ export const DEMO_TRIPS: TripCard[] = [
     vehicle_type: 'sedan',
     car_icon: 'taxi',
     route_km: 12,
-    depart_at: '2027-03-12T16:30:00+07:00',
+    depart_at: fromNow(1 * DAY + 8 * HOUR),
     status: 'open',
     pickup_label: 'กรุงเทพฯ',
     dest_label: 'อยุธยา',
@@ -128,7 +137,7 @@ export const DEMO_TRIPS: TripCard[] = [
     vehicle_type: 'sedan',
     car_icon: 'sedan',
     route_km: 12,
-    depart_at: '2027-03-12T16:30:00+07:00',
+    depart_at: fromNow(1 * DAY + 8 * HOUR),
     status: 'open',
     pickup_label: 'เชียงใหม่',
     dest_label: 'ลำพูน',
@@ -171,7 +180,7 @@ export const DEMO_MY_TRIPS: MyTripDemo[] = [
     vehicle_type: 'sedan',
     car_icon: 'taxi',
     route_km: 12,
-    depart_at: '2027-03-01T08:00:00+07:00',
+    depart_at: fromNow(1 * DAY + HOUR),
     status: 'open',
     pickup_label: 'กรุงเทพมหานคร',
     dest_label: 'พระนครศรีอยุธยา',
@@ -198,7 +207,7 @@ export const DEMO_MY_TRIPS: MyTripDemo[] = [
     vehicle_type: 'sedan',
     car_icon: 'sedan',
     route_km: 32,
-    depart_at: '2027-03-10T09:30:00+07:00',
+    depart_at: fromNow(2 * DAY + HOUR),
     status: 'open',
     pickup_label: 'เชียงใหม่',
     dest_label: 'ลำพูน',
@@ -223,7 +232,7 @@ export const DEMO_MY_TRIPS: MyTripDemo[] = [
     vehicle_type: 'hatch',
     car_icon: 'hatch',
     route_km: 80,
-    depart_at: '2026-11-10T07:00:00+07:00',
+    depart_at: fromNow(-2 * DAY),
     status: 'completed',
     pickup_label: 'กรุงเทพฯ',
     dest_label: 'พัทยา',
@@ -248,7 +257,7 @@ export const DEMO_MY_TRIPS: MyTripDemo[] = [
     vehicle_type: 'sedan',
     car_icon: 'taxi',
     route_km: 12,
-    depart_at: '2026-11-01T16:30:00+07:00',
+    depart_at: fromNow(-5 * DAY),
     status: 'completed',
     pickup_label: 'กรุงเทพฯ',
     dest_label: 'อยุธยา',
@@ -275,7 +284,7 @@ export const DEMO_HISTORY: TripCard[] = [
     vehicle_type: 'sedan',
     car_icon: 'sedan',
     route_km: 32,
-    depart_at: '2026-11-11T16:30:00+07:00',
+    depart_at: fromNow(-3 * DAY),
     status: 'completed',
     pickup_label: 'เชียงใหม่',
     dest_label: 'ลำพูน',
@@ -296,7 +305,7 @@ export const DEMO_HISTORY: TripCard[] = [
     vehicle_type: 'hatch',
     car_icon: 'hatch',
     route_km: 150,
-    depart_at: '2026-11-08T06:00:00+07:00',
+    depart_at: fromNow(-8 * DAY),
     status: 'cancelled',
     pickup_label: 'กรุงเทพฯ',
     dest_label: 'พัทยา',
@@ -400,7 +409,7 @@ export const DEMO_MESSAGES: ChatMessage[] = [
     sender_id: 'you',
     sender_name: 'คุณ',
     body: 'สวัสดีครับ สนใจทริปเชียงใหม่–ลำพูนวันนี้',
-    created_at: '2026-11-12T16:02:00+07:00',
+    created_at: fromNow(-4 * MIN),
     mine: true,
   },
   {
@@ -409,7 +418,7 @@ export const DEMO_MESSAGES: ChatMessage[] = [
     sender_id: 'mint',
     sender_name: 'น้องมิ้นท์',
     body: 'สวัสดีค่ะ ยังว่าง 2 ที่ค่ะ',
-    created_at: '2026-11-12T16:03:00+07:00',
+    created_at: fromNow(-3 * MIN),
   },
   {
     id: 'm3',
@@ -417,7 +426,7 @@ export const DEMO_MESSAGES: ChatMessage[] = [
     sender_id: 'you',
     sender_name: 'คุณ',
     body: 'รับที่เซ็นทรัลเฟสติวัลได้ไหมครับ',
-    created_at: '2026-11-12T16:04:00+07:00',
+    created_at: fromNow(-2 * MIN),
     mine: true,
   },
 ];

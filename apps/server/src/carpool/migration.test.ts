@@ -711,8 +711,15 @@ describe('carpool C2.5 drop admin geo + nearby search + LOWs', () => {
 
 describe('carpool past depart_at + discover filter', () => {
   it('is a new file after 20261125120000, no BEGIN/COMMIT, private trigger, no Realtime', () => {
-    expect(c27Sql).toMatch(/create or replace function private\.carpool_reject_past_depart/);
-    expect(c27Sql).toMatch(/set search_path = ''/);
+    const triggerFn = c27Sql.match(
+      /create function private\.carpool_reject_past_depart\(\)[\s\S]*?\$\$;/,
+    )?.[0];
+    expect(triggerFn).toBeTruthy();
+    expect(triggerFn).toMatch(/set search_path = ''/);
+    expect(triggerFn).not.toMatch(/security definer/i);
+    expect(triggerFn).toMatch(/errcode = '22007'/);
+    expect(triggerFn).toMatch(/infinity/);
+    expect(triggerFn).toMatch(/date_trunc\('minute'/);
     expect(c27Sql).toMatch(/เวลาออกเดินทางต้องเป็นอนาคต/);
     expect(c27Sql).toMatch(
       /revoke all on function private\.carpool_reject_past_depart\(\) from public, anon, authenticated;/,
@@ -729,6 +736,7 @@ describe('carpool past depart_at + discover filter', () => {
     expect(testSql).toMatch(/insert past depart_at raises Thai/);
     expect(testSql).toMatch(/discover excludes past depart_at/);
     expect(testSql).toMatch(/existing past row can update other columns/);
+    expect(testSql).toMatch(/infinity depart_at raises 22007/);
     expect(testSql).toMatch(/20261214120000_carpool_depart_future\.sql/);
   });
 });

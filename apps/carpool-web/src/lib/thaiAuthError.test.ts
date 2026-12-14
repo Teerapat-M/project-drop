@@ -17,4 +17,23 @@ describe('thaiAuthError', () => {
     );
     expect(thaiAuthError({ message: 'something else' })).toBe('ดำเนินการไม่สำเร็จ');
   });
+
+  it('distinguishes 5xx from a network failure', () => {
+    expect(thaiAuthError({ status: 500, message: 'Failed to fetch' })).toBe(
+      'เซิร์ฟเวอร์มีปัญหา กรุณาลองใหม่',
+    );
+    expect(thaiAuthError({ status: 503, message: 'Internal server error' })).toBe(
+      'เซิร์ฟเวอร์มีปัญหา กรุณาลองใหม่',
+    );
+    expect(thaiAuthError({ message: 'Failed to fetch' })).toBe('เครือข่ายมีปัญหา กรุณาลองใหม่');
+  });
+
+  it('maps remaining common Supabase auth codes', () => {
+    expect(thaiAuthError({ code: 'otp_expired' })).toBe('รหัสหมดอายุ กรุณาขอใหม่');
+    expect(thaiAuthError({ code: 'same_password' })).toBe('รหัสผ่านใหม่ต้องต่างจากเดิม');
+    expect(thaiAuthError({ code: 'session_not_found' })).toBe('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+    expect(thaiAuthError({ code: 'validation_failed' })).toBe('ข้อมูลไม่ถูกต้อง');
+    expect(thaiAuthError({ code: 'email_address_invalid' })).toBe('อีเมลไม่ถูกต้อง');
+    expect(thaiAuthError({ code: 'signup_disabled' })).toBe('ยังไม่เปิดรับสมัครสมาชิก');
+  });
 });

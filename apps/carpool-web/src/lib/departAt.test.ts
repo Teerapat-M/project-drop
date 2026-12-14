@@ -29,4 +29,11 @@ describe('isPastDepartLocal', () => {
     expect(isPastDepartLocal('2026-12-14T16:00', new Date('2026-12-14T07:00:00.000Z'))).toBe(false);
     expect(PAST_DEPART_MESSAGE).toMatch(/อนาคต/);
   });
+
+  it('accepts seconds and compares at minute precision', () => {
+    const now = new Date('2026-12-14T07:00:30.000Z'); // 14:00:30 Bangkok
+    expect(isPastDepartLocal('2026-12-14T16:00:00', now)).toBe(false);
+    expect(isPastDepartLocal('2026-12-14T14:00:45', now)).toBe(true);
+    expect(isPastDepartLocal('2026-12-14T14:01:00', now)).toBe(false);
+  });
 });
