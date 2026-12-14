@@ -7,8 +7,14 @@
 -- Existing rows with a past depart_at stay as they are. Updates that do not
 -- change depart_at still succeed. Insert of a past time, or an update that
 -- sets depart_at to the past, raises Thai with SQLSTATE 22007.
--- Infinity / -infinity are rejected the same way. Comparison is minute precision
--- (aligned with the create-trip datetime-local field).
+-- Infinity / -infinity are rejected the same way, but only on INSERT or when
+-- depart_at itself changes, so a legacy infinity row can still be labelled,
+-- cancelled, or status-refreshed. Comparison is minute precision (aligned with
+-- the create-trip datetime-local field).
+--
+-- INSERT ... ON CONFLICT DO NOTHING with a past/infinite depart_at still
+-- raises: the BEFORE INSERT trigger fires before uniqueness is considered.
+-- The app does not use ON CONFLICT on carpool_trips.
 --
 -- Trigger is INVOKER (NEW-row check only). search_path ''. No EXECUTE grant.
 -- Discover stays SECURITY DEFINER. Add nothing to Realtime. No explicit BEGIN/COMMIT.
@@ -22,20 +28,13 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  if new.depart_at = 'infinity'::timestamptz
-     or new.depart_at = '-infinity'::timestamptz then
-    raise exception 'เวลาออกเดินทางต้องเป็นอนาคต' using errcode = '22007';
-  end if;
-
-  if tg_op = 'INSERT' then
-    if pg_catalog.date_trunc('minute', new.depart_at)
-       <= pg_catalog.date_trunc('minute', pg_catalog.now()) then
+  if tg_op = 'INSERT' or new.depart_at is distinct from old.depart_at then
+    if new.depart_at = 'infinity'::timestamptz
+       or new.depart_at = '-infinity'::timestamptz
+       or pg_catalog.date_trunc('minute', new.depart_at)
+          <= pg_catalog.date_trunc('minute', pg_catalog.now()) then
       raise exception 'เวลาออกเดินทางต้องเป็นอนาคต' using errcode = '22007';
     end if;
-  elsif new.depart_at is distinct from old.depart_at
-     and pg_catalog.date_trunc('minute', new.depart_at)
-       <= pg_catalog.date_trunc('minute', pg_catalog.now()) then
-    raise exception 'เวลาออกเดินทางต้องเป็นอนาคต' using errcode = '22007';
   end if;
   return new;
 end;

@@ -19,6 +19,13 @@ describe('safeNextPath', () => {
     expect(safeNextPath(`/${'a'.repeat(512)}`, ORIGIN)).toBe('/');
   });
 
+  it('allows encoded spaces in a same-origin path and query', () => {
+    expect(safeNextPath('/my%20trips', ORIGIN)).toBe('/my%20trips');
+    expect(safeNextPath('/search?q=hello%20world', ORIGIN)).toBe('/search?q=hello%20world');
+    expect(safeNextPath('/my trips', ORIGIN)).toBe('/my%20trips');
+    expect(safeNextPath('/search?q=hello world', ORIGIN)).toBe('/search?q=hello%20world');
+  });
+
   it('rejects tab, LF, and CR (including percent-decoded next values)', () => {
     expect(safeNextPath('/\t/evil.com', ORIGIN)).toBe('/');
     expect(safeNextPath('/\n/evil.com', ORIGIN)).toBe('/');

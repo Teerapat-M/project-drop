@@ -719,6 +719,8 @@ describe('carpool past depart_at + discover filter', () => {
     expect(triggerFn).not.toMatch(/security definer/i);
     expect(triggerFn).toMatch(/errcode = '22007'/);
     expect(triggerFn).toMatch(/infinity/);
+    expect(triggerFn).toMatch(/tg_op = 'INSERT' or new\.depart_at is distinct from old\.depart_at/);
+    expect(c27Sql).toMatch(/ON CONFLICT DO NOTHING/);
     expect(triggerFn).toMatch(/date_trunc\('minute'/);
     expect(c27Sql).toMatch(/เวลาออกเดินทางต้องเป็นอนาคต/);
     expect(c27Sql).toMatch(
@@ -737,6 +739,9 @@ describe('carpool past depart_at + discover filter', () => {
     expect(testSql).toMatch(/discover excludes past depart_at/);
     expect(testSql).toMatch(/existing past row can update other columns/);
     expect(testSql).toMatch(/infinity depart_at raises 22007/);
+    expect(testSql).toMatch(/legacy infinity row can update other columns/);
+    expect(testSql).toMatch(/legacy infinity row can status-refresh/);
+    expect(testSql).toMatch(/setting depart_at to infinity is still rejected/);
     expect(testSql).toMatch(/20261214120000_carpool_depart_future\.sql/);
   });
 });

@@ -6,10 +6,11 @@ const listeners = new Set<Listener>();
 let failed = false;
 let hooked = false;
 
-const MAPS_ORIGIN = /maps\.googleapis\.com|maps\.gstatic\.com/i;
+const MAPS_HOSTS = new Set(['maps.googleapis.com', 'maps.gstatic.com']);
 const NAMED_MAPS_ERROR =
   /RefererNotAllowedMapError|InvalidKeyMapError|ApiNotActivatedMapError|gm_authFailure/i;
 const SET_AT = /Cannot read properties of undefined \(reading 'setAt'\)/i;
+const URL_TOKEN = /https?:\/\/[^\s)'"]+/gi;
 
 export function isMapsAuthFailed(): boolean {
   return failed;
@@ -31,8 +32,26 @@ export function subscribeMapsAuthFailure(fn: Listener): () => void {
   };
 }
 
+function hostnameOf(raw: string): string | null {
+  const cleaned = raw.replace(/:\d+(?::\d+)?$/, '');
+  try {
+    return new URL(cleaned).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** True only when a parsed URL host is exactly maps.googleapis.com or maps.gstatic.com. */
 export function isMapsScriptOrigin(source: string): boolean {
-  return MAPS_ORIGIN.test(source);
+  const tokens: string[] = [...(source.match(URL_TOKEN) ?? [])];
+  if (/^\s*https?:\/\//i.test(source) && tokens.length === 0) {
+    tokens.push(source.trim());
+  }
+  for (const token of tokens) {
+    const host = hostnameOf(token);
+    if (host && MAPS_HOSTS.has(host)) return true;
+  }
+  return false;
 }
 
 /** Named Maps auth errors, or setAt only when the stack/filename is Maps JS. */

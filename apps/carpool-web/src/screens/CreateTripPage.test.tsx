@@ -195,6 +195,15 @@ describe('CreateTripPage maps', () => {
     expect(screen.getByTestId('create-error')).toHaveTextContent(PAST_DEPART_MESSAGE);
   });
 
+  it('rejects garbage departure without throwing', () => {
+    mockMatchMedia(390);
+    renderCreate();
+    pinDest();
+    fireEvent.change(screen.getByTestId('depart-at'), { target: { value: 'garbage' } });
+    fireEvent.click(screen.getByTestId('create-submit'));
+    expect(screen.getByTestId('create-error')).toHaveTextContent(PAST_DEPART_MESSAGE);
+  });
+
   it('writes the picked address, not the demo Chiang Mai label', async () => {
     mockMatchMedia(1024);
     const provider = renderCreate();

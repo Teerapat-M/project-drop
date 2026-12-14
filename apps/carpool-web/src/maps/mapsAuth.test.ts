@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   installMapsAuthFailureHook,
   isMapsAuthFailed,
+  isMapsScriptOrigin,
   mapsErrorIsAuthFailure,
   markMapsAuthFailed,
   resetMapsAuthFailure,
@@ -60,6 +61,19 @@ describe('mapsAuth', () => {
       }),
     );
     expect(isMapsAuthFailed()).toBe(true);
+  });
+
+  it('does not treat look-alike hosts or a bare Script error as Maps origin', () => {
+    expect(isMapsScriptOrigin('https://maps.googleapis.com.evil.com/maps/api/js')).toBe(false);
+    expect(isMapsScriptOrigin('https://evil.com/maps.googleapis.com/x')).toBe(false);
+    expect(isMapsScriptOrigin('Script error.')).toBe(false);
+    expect(mapsErrorIsAuthFailure('Script error.')).toBe(false);
+    expect(mapsErrorIsAuthFailure('Script error.', 'https://maps.googleapis.com.evil.com/x')).toBe(
+      false,
+    );
+    installMapsAuthFailureHook();
+    window.dispatchEvent(new ErrorEvent('error', { message: 'Script error.' }));
+    expect(isMapsAuthFailed()).toBe(false);
   });
 
   it('named Maps auth errors fail closed without a filename', () => {

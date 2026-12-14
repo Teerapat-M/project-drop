@@ -3995,6 +3995,62 @@ begin
       end if;
   end;
   perform tests.ok('-infinity depart_at raises 22007');
+
+  perform set_config('session_replication_role', 'replica', true);
+  insert into public.carpool_trips (
+    owner_id, kind, vehicle_type, car_icon,
+    trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+    pickup_label, pickup_lat, pickup_lng,
+    dest_label, dest_lat, dest_lng, depart_at, status
+  ) values (
+    uid, 'private', 'sedan', 'sedan',
+    100, 50, 50, 12,
+    'กรุงเทพฯ', 13.75, 100.5,
+    'อยุธยา', 14.35, 100.57, 'infinity'::timestamptz, 'open'
+  ) returning id into trip;
+  perform set_config('session_replication_role', 'origin', true);
+
+  update public.carpool_trips
+     set pickup_label = 'กรุงเทพมหานคร'
+   where id = trip;
+  if not found then
+    raise exception 'legacy infinity row should still update other columns';
+  end if;
+  perform tests.ok('legacy infinity row can update other columns');
+
+  perform private.carpool_refresh_status(trip);
+  if not exists (
+    select 1 from public.carpool_trips t
+     where t.id = trip and t.status in ('open', 'full')
+  ) then
+    raise exception 'legacy infinity row should still status-refresh';
+  end if;
+  perform tests.ok('legacy infinity row can status-refresh');
+
+  insert into public.carpool_trips (
+    owner_id, kind, vehicle_type, car_icon,
+    trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+    pickup_label, pickup_lat, pickup_lng,
+    dest_label, dest_lat, dest_lng, depart_at, status
+  ) values (
+    uid, 'private', 'sedan', 'sedan',
+    100, 50, 50, 12,
+    'กรุงเทพฯ', 13.75, 100.5,
+    'อยุธยา', 14.35, 100.57, now() + interval '23 day', 'open'
+  ) returning id into trip;
+  begin
+    update public.carpool_trips
+       set depart_at = 'infinity'::timestamptz
+     where id = trip;
+    raise exception 'expected infinity depart_at update reject';
+  exception
+    when others then
+      msg := sqlerrm;
+      if sqlstate <> '22007' or msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
+        raise exception 'infinity update: % %', sqlstate, msg;
+      end if;
+  end;
+  perform tests.ok('setting depart_at to infinity is still rejected');
 end $$;
 
 do $$
@@ -4002,7 +4058,7 @@ declare
   n int;
 begin
   select count(*) into n from tests.passed;
-  if n < 99 then
+  if n < 102 then
     raise exception 'too few behavioral RLS cases: %', n;
   end if;
   raise notice 'carpool behavioral RLS cases passed: %', n;

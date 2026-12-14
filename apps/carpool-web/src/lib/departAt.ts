@@ -37,9 +37,9 @@ export function defaultDepartLocal(now = new Date()): string {
   return formatBangkokLocal(rounded);
 }
 
-export function bangkokLocalToIso(local: string): string {
+export function bangkokLocalToIso(local: string): string | null {
   const t = parseBangkokLocal(local);
-  if (t == null) return new Date(NaN).toISOString();
+  if (t == null) return null;
   return new Date(t).toISOString();
 }
 

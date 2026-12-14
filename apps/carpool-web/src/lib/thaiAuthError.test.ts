@@ -35,5 +35,22 @@ describe('thaiAuthError', () => {
     expect(thaiAuthError({ code: 'validation_failed' })).toBe('ข้อมูลไม่ถูกต้อง');
     expect(thaiAuthError({ code: 'email_address_invalid' })).toBe('อีเมลไม่ถูกต้อง');
     expect(thaiAuthError({ code: 'signup_disabled' })).toBe('ยังไม่เปิดรับสมัครสมาชิก');
+    expect(thaiAuthError({ code: 'user_banned' })).toBe('บัญชีถูกระงับ');
+    expect(thaiAuthError({ code: 'email_exists' })).toBe('อีเมลนี้ลงทะเบียนแล้ว');
+    expect(thaiAuthError({ code: 'captcha_failed' })).toBe('ยืนยันแคปช่าไม่สำเร็จ');
+    expect(thaiAuthError({ code: 'bad_jwt' })).toBe('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+  });
+
+  it('uses status/code for rate limit and does not treat a 500 expired as OTP', () => {
+    expect(thaiAuthError({ status: 429, message: 'slow down' })).toBe(
+      'พยายามบ่อยเกินไป กรุณารอสักครู่',
+    );
+    expect(thaiAuthError({ code: 'over_email_send_rate_limit' })).toBe(
+      'พยายามบ่อยเกินไป กรุณารอสักครู่',
+    );
+    expect(thaiAuthError({ status: 500, message: 'token has expired' })).toBe(
+      'เซิร์ฟเวอร์มีปัญหา กรุณาลองใหม่',
+    );
+    expect(thaiAuthError({ message: 'Error 429 from gateway' })).toBe('ดำเนินการไม่สำเร็จ');
   });
 });

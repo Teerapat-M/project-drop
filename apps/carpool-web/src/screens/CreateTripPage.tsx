@@ -125,6 +125,11 @@ export function CreateTripPage() {
       setError(PAST_DEPART_MESSAGE);
       return;
     }
+    const departIso = bangkokLocalToIso(depart);
+    if (!departIso) {
+      setError(PAST_DEPART_MESSAGE);
+      return;
+    }
     if (demo) {
       navigate(taxi ? '/trips/demo-taxi-12km/fare' : '/trips/demo-private-12km/fare');
       return;
@@ -165,7 +170,7 @@ export function CreateTripPage() {
         dest_lng: destination.lng,
         max_detour_km: taxi ? maxDetour : null,
         hide_dest: hideDest,
-        depart_at: bangkokLocalToIso(depart),
+        depart_at: departIso,
         status: 'open',
       })
       .select('id')
