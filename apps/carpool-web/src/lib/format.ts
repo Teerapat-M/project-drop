@@ -3,6 +3,11 @@ export function thb(n: number): string {
   return Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(2);
 }
 
+/** Demo/sample data only — never append this to live trips. */
+export function sampleMark(demo: boolean): string {
+  return demo ? ' · ตัวอย่าง' : '';
+}
+
 export function liters(w: number, h: number, l: number): number {
   return (w * h * l) / 1000;
 }

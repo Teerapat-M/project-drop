@@ -16,6 +16,7 @@ import { CarPhoto } from '../components/CarPhoto';
 import { CarSeatMap } from '../components/CarSeatMap';
 import { LuggageBlock } from '../components/LuggageBlock';
 import { TaxiBadge } from '../components/TaxiBadge';
+import { PAST_DEPART_MESSAGE, bangkokLocalToIso, defaultDepartLocal, isPastDepartLocal } from '../lib/departAt';
 import { previewMainFare } from '../lib/estimateFare';
 import { liters, thb } from '../lib/format';
 import { ICON_CHOICES, VEHICLE_LABEL } from '../lib/carIcons';
@@ -63,7 +64,7 @@ export function CreateTripPage() {
   const [km, setKm] = useState(taxi ? 12 : 80);
   const [maxDetour, setMaxDetour] = useState(MAX_DETOUR_KM_DEFAULT);
   const [maxDetourError, setMaxDetourError] = useState<string | null>(null);
-  const [depart, setDepart] = useState('2026-11-14T08:00');
+  const [depart, setDepart] = useState(() => defaultDepartLocal());
   const [open, setOpen] = useState<Record<SeatPosition, boolean>>({
     front_passenger: true,
     rear_left: true,
@@ -120,6 +121,10 @@ export function CreateTripPage() {
       setError('ปักหมุดต้นทางและปลายทางก่อนเปิดทริป');
       return;
     }
+    if (isPastDepartLocal(depart)) {
+      setError(PAST_DEPART_MESSAGE);
+      return;
+    }
     if (demo) {
       navigate(taxi ? '/trips/demo-taxi-12km/fare' : '/trips/demo-private-12km/fare');
       return;
@@ -160,7 +165,7 @@ export function CreateTripPage() {
         dest_lng: destination.lng,
         max_detour_km: taxi ? maxDetour : null,
         hide_dest: hideDest,
-        depart_at: new Date(depart).toISOString(),
+        depart_at: bangkokLocalToIso(depart),
         status: 'open',
       })
       .select('id')
@@ -316,7 +321,12 @@ export function CreateTripPage() {
           ) : null}
           <label className="field">
             วันออกเดินทาง
-            <input type="datetime-local" value={depart} onChange={(e) => setDepart(e.target.value)} />
+            <input
+              type="datetime-local"
+              data-testid="depart-at"
+              value={depart}
+              onChange={(e) => setDepart(e.target.value)}
+            />
           </label>
           <p className="muted">ที่นั่งที่เปิดให้จอง {openCount}/{positions.length} ที่</p>
           <label className="field">
@@ -506,7 +516,11 @@ export function CreateTripPage() {
         />
       ) : null}
 
-      {error ? <p style={{ color: 'var(--drop-danger)' }}>{error}</p> : null}
+      {error ? (
+        <p className="field-error" data-testid="create-error" style={{ color: 'var(--drop-danger)' }}>
+          {error}
+        </p>
+      ) : null}
 
       <div className="sticky-bar">
         <button

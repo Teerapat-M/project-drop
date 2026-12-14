@@ -135,6 +135,7 @@ export function DropoffOrderPage() {
             stops={stops}
             driverView={driverView}
             youId={youId}
+            sample={demo}
           />
         ) : (
           <p>กำลังจัดลำดับลงรถ…</p>

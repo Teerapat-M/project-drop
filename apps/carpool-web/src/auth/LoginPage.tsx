@@ -1,17 +1,22 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
+import { safeNextPath } from '../lib/safeNextPath';
+import { thaiAuthError } from '../lib/thaiAuthError';
 import { getSupabase } from '../supabase';
 import { useAuth } from './AuthProvider';
 
 export function LoginPage() {
   const { user, configured, demo, loading } = useAuth();
+  const [params] = useSearchParams();
+  const next = safeNextPath(params.get('next'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [info, setInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (!loading && (user || demo)) return <Navigate to="/" replace />;
+  if (!loading && (user || demo)) return <Navigate to={next} replace />;
 
   const onPassword = async (e: FormEvent) => {
     e.preventDefault();
@@ -23,12 +28,22 @@ export function LoginPage() {
       return;
     }
     setBusy(true);
+    if (mode === 'signup') {
+      const { data, error: signError } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+      });
+      setBusy(false);
+      if (signError) setError(thaiAuthError(signError));
+      else if (!data.session) setInfo('เช็กอีเมลเพื่อยืนยันบัญชี');
+      return;
+    }
     const { error: signError } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
     });
     setBusy(false);
-    if (signError) setError(signError.message);
+    if (signError) setError(thaiAuthError(signError));
   };
 
   const onMagic = async () => {
@@ -46,13 +61,13 @@ export function LoginPage() {
       options: { emailRedirectTo: window.location.origin },
     });
     setBusy(false);
-    if (otpError) setError(otpError.message);
+    if (otpError) setError(thaiAuthError(otpError));
     else setInfo('เช็กอีเมลแล้วกดลิงก์เพื่อเข้าสู่ระบบ');
   };
 
   return (
     <main className="page" style={{ maxWidth: 420 }}>
-      <h1 className="page-title">เข้าสู่ระบบ</h1>
+      <h1 className="page-title">{mode === 'signup' ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ'}</h1>
       <p className="lede">ใช้บัญชี Drop ชุดเดียว — อีเมลกับรหัสผ่าน หรือลิงก์เข้าสู่ระบบทางอีเมล</p>
       {!configured ? (
         <p className="muted">โหมดตัวอย่าง — ยังไม่ได้ตั้งค่า Supabase</p>
@@ -72,22 +87,40 @@ export function LoginPage() {
           รหัสผ่าน
           <input
             type="password"
-            autoComplete="current-password"
+            autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
-        {error ? <p style={{ color: 'var(--drop-danger)', margin: 0 }}>{error}</p> : null}
+        {error ? (
+          <p data-testid="auth-error" style={{ color: 'var(--drop-danger)', margin: 0 }}>
+            {error}
+          </p>
+        ) : null}
         {info ? (
           <p data-testid="login-hint" style={{ color: 'var(--drop-success)', margin: 0 }}>
             {info}
           </p>
         ) : null}
         <button className="btn tap-target" type="submit" disabled={busy}>
-          เข้าสู่ระบบ
+          {mode === 'signup' ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ'}
         </button>
-        <button className="btn ghost tap-target" type="button" onClick={() => void onMagic()} disabled={busy}>
-          ส่งลิงก์เข้าสู่ระบบทางอีเมล
+        {mode === 'login' ? (
+          <button className="btn ghost tap-target" type="button" onClick={() => void onMagic()} disabled={busy}>
+            ส่งลิงก์เข้าสู่ระบบทางอีเมล
+          </button>
+        ) : null}
+        <button
+          className="nav-link tap-target"
+          type="button"
+          data-testid="auth-mode-toggle"
+          onClick={() => {
+            setMode((m) => (m === 'login' ? 'signup' : 'login'));
+            setError(null);
+            setInfo(null);
+          }}
+        >
+          {mode === 'login' ? 'สมัครสมาชิก' : 'มีบัญชีแล้ว เข้าสู่ระบบ'}
         </button>
       </form>
     </main>

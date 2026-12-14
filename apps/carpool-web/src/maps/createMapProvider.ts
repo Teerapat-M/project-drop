@@ -5,6 +5,7 @@ import {
   isMapsConfigured,
   type MapProvider,
 } from './MapProvider';
+import { resetMapsAuthFailure } from './mapsAuth';
 
 let singleton: MapProvider | null = null;
 
@@ -18,4 +19,5 @@ export function createMapProvider(): MapProvider {
 
 export function resetMapProviderSingleton(): void {
   singleton = null;
+  resetMapsAuthFailure();
 }

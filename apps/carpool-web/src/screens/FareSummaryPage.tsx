@@ -105,7 +105,7 @@ export function FareSummaryPage() {
           </span>
         </p>
       ) : null}
-      <FareSummary result={result} labels={labels} kind={taxi ? 'taxi' : 'private'} />
+      <FareSummary result={result} labels={labels} kind={taxi ? 'taxi' : 'private'} sample={demo} />
       <div className="sticky-bar">
         <Link to={`/trips/${id}/order`} className="btn tap-target">
           {taxi ? 'ดูสรุปทริป' : 'ดูแบบคนขับ'}

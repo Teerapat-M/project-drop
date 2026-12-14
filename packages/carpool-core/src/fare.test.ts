@@ -166,6 +166,23 @@ describe('computeFare — private car + owner-driver', () => {
   });
 });
 
+describe('computeFare — rounding remainder (80 km / 3 payers = 560 THB)', () => {
+  const result = computeFare({
+    mainRouteKm: 80,
+    seats: [passenger('A'), passenger('B'), passenger('C')],
+  });
+  const p = byId(result);
+
+  it('distributes leftover satang so shares sum to 560 (186.67 + 186.67 + 186.66)', () => {
+    expect(result.mainFareThb).toBe(560);
+    expect(result.totalThb).toBe(560);
+    expect(p.A.amountThb).toBe(186.67);
+    expect(p.B.amountThb).toBe(186.67);
+    expect(p.C.amountThb).toBe(186.66);
+    expect(sumAmounts(result)).toBe(560);
+  });
+});
+
 describe('computeFare — rounding remainder (10 km / 3 payers)', () => {
   const result = computeFare({
     mainRouteKm: 10,

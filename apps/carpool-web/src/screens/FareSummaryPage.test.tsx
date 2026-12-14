@@ -24,6 +24,7 @@ describe('waiting-state badge', () => {
     renderFare('/trips/demo-taxi-12km/fare');
     expect(screen.getByTestId('waiting-badge')).toHaveTextContent('รอยืนยัน');
     expect(screen.getByTestId('amount-A')).toHaveTextContent('28 ฿');
+    expect(screen.getByTestId('fare-total')).toHaveTextContent('· ตัวอย่าง');
     expect(css).toMatch(/--tap:\s*44px/);
   });
 

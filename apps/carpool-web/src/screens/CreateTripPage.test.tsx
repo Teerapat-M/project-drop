@@ -9,6 +9,7 @@ import { MapsProvider } from '../maps/MapsProvider';
 import { ROUTE_DEBOUNCE_MS, resetRouteCache } from '../maps/routeCache';
 import { mockMatchMedia } from '../test/matchMedia';
 import { createMockMapProvider, MOCK_PLACE } from '../test/mockMapProvider';
+import { PAST_DEPART_MESSAGE } from '../lib/departAt';
 import { CreateTripPage } from './CreateTripPage';
 
 function pinDest() {
@@ -174,6 +175,24 @@ describe('CreateTripPage maps', () => {
     expect(screen.queryByTestId('creator-luggage')).toBeNull();
     fireEvent.change(screen.getByLabelText('กว้าง (ซม.)'), { target: { value: '140' } });
     expect(screen.getByLabelText('กว้าง (ซม.)')).toHaveValue(140);
+  });
+
+  it('defaults departure to a future Bangkok half-hour, not 2026-11-14T08:00', () => {
+    mockMatchMedia(390);
+    renderCreate();
+    const input = screen.getByTestId('depart-at') as HTMLInputElement;
+    expect(input.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:(00|30)$/);
+    expect(input.value).not.toBe('2026-11-14T08:00');
+    expect(new Date(`${input.value}:00+07:00`).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('rejects a past departure with a Thai message', () => {
+    mockMatchMedia(390);
+    renderCreate();
+    pinDest();
+    fireEvent.change(screen.getByTestId('depart-at'), { target: { value: '2026-11-14T08:00' } });
+    fireEvent.click(screen.getByTestId('create-submit'));
+    expect(screen.getByTestId('create-error')).toHaveTextContent(PAST_DEPART_MESSAGE);
   });
 
   it('writes the picked address, not the demo Chiang Mai label', async () => {

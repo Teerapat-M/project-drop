@@ -14,7 +14,7 @@ import { TaxiBadge } from '../components/TaxiBadge';
 import { DEMO_TRIPS } from '../fixtures';
 import { VEHICLE_LABEL } from '../lib/carIcons';
 import { estimateViewerFare } from '../lib/estimateFare';
-import { formatDepart, thb } from '../lib/format';
+import { formatDepart, sampleMark, thb } from '../lib/format';
 import { formatRouteLine } from '../lib/placeLabel';
 import { maskTripForViewer } from '../lib/privacyMask';
 import type { PickedPlace } from '../maps/MapProvider';
@@ -202,8 +202,9 @@ export function TripListPage() {
         </Link>
       </div>
 
-      <p className="muted">
-        {kind === 'taxi' ? 'ทริปแท็กซี่ใกล้คุณ' : 'ทริปรถส่วนตัวใกล้คุณ'} · ตัวอย่าง
+      <p className="muted" data-testid="list-kind-label">
+        {kind === 'taxi' ? 'ทริปแท็กซี่ใกล้คุณ' : 'ทริปรถส่วนตัวใกล้คุณ'}
+        {sampleMark(demo)}
       </p>
 
       {listStatus === 'loading' ? (
@@ -236,7 +237,7 @@ export function TripListPage() {
       ) : (
         <div className="stack">
           {shown.map((t) => (
-            <TripCardView key={t.id} trip={t} dropoff={applied.dest} />
+            <TripCardView key={t.id} trip={t} dropoff={applied.dest} demo={demo} />
           ))}
         </div>
       )}
@@ -264,7 +265,15 @@ function distanceLine(trip: TripCard): string | null {
   return bits.length ? bits.join(' · ') : null;
 }
 
-function TripCardView({ trip, dropoff }: { trip: TripCard; dropoff: PickedPlace | null }) {
+function TripCardView({
+  trip,
+  dropoff,
+  demo,
+}: {
+  trip: TripCard;
+  dropoff: PickedPlace | null;
+  demo: boolean;
+}) {
   const full = trip.open_seats === 0 || trip.status === 'full';
   const bookedPassengers = Math.max(0, trip.bookable_seats - trip.open_seats);
   const est = estimateViewerFare({
@@ -312,8 +321,9 @@ function TripCardView({ trip, dropoff }: { trip: TripCard; dropoff: PickedPlace 
             {distances}
           </p>
         ) : null}
-        <p>
-          ประมาณ {thb(est.amountThb)} ฿ เมื่อมี {est.payerCount} คน · ตัวอย่าง
+        <p data-testid="trip-estimate">
+          ประมาณ {thb(est.amountThb)} ฿ เมื่อมี {est.payerCount} คน
+          {sampleMark(demo)}
         </p>
         <p className="muted">{formatDepart(trip.depart_at)} · ว่าง {trip.open_seats}/{trip.bookable_seats}</p>
       </div>

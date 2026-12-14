@@ -102,6 +102,14 @@ describe('trip cards at 390px', () => {
     expect(screen.queryByTestId('trip-demo-sam')).toBeNull();
   });
 
+  it('shows · ตัวอย่าง on demo list cards and hides nothing in demo mode', () => {
+    renderList('/');
+    expect(screen.getByTestId('list-kind-label')).toHaveTextContent('· ตัวอย่าง');
+    expect(screen.getByTestId('trip-demo-mint').querySelector('[data-testid="trip-estimate"]')).toHaveTextContent(
+      '· ตัวอย่าง',
+    );
+  });
+
   it('empty-state เปลี่ยนจุด stays on search, not the map stub', () => {
     renderList('/?empty=1');
     expect(screen.getByTestId('empty-state')).toBeInTheDocument();

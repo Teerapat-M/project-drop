@@ -15,6 +15,10 @@ const c26Sql = readFileSync(
   join(root, 'migrations/20261125120000_carpool_web_finish.sql'),
   'utf8',
 );
+const c27Sql = readFileSync(
+  join(root, 'migrations/20261214120000_carpool_depart_future.sql'),
+  'utf8',
+);
 const testSql = readFileSync(join(root, 'tests/carpool_rls.sql'), 'utf8');
 const ridesSql = readFileSync(join(root, 'migrations/20261110180000_rides.sql'), 'utf8');
 const revokeSql = readFileSync(
@@ -506,6 +510,10 @@ describe('carpool C2.5 drop admin geo + nearby search + LOWs', () => {
     expect(runner.indexOf('20261118150000_carpool_c25_drop_admin_geo_reqs.sql')).toBeLessThan(
       runner.indexOf('20261125120000_carpool_web_finish.sql'),
     );
+    expect(runner).toMatch(/20261214120000_carpool_depart_future\.sql/);
+    expect(runner.indexOf('20261125120000_carpool_web_finish.sql')).toBeLessThan(
+      runner.indexOf('20261214120000_carpool_depart_future.sql'),
+    );
     expect(runner).toMatch(/PGHOST="\$\{PGHOST:-localhost\}"/);
     expect(runner).toMatch(/PGPORT="\$\{PGPORT:-5432\}"/);
     expect(runner).toMatch(/psql -h "\$PGHOST" -p "\$PGPORT"/);
@@ -698,5 +706,29 @@ describe('carpool C2.5 drop admin geo + nearby search + LOWs', () => {
     expect(testSql).toMatch(/coarse label caps input\/output at 200 chars/);
     expect(testSql).toMatch(/stored pickup_label longer than 200 rejected by CHECK/);
     expect(testSql).toMatch(/20261125120000_carpool_web_finish\.sql/);
+  });
+});
+
+describe('carpool past depart_at + discover filter', () => {
+  it('is a new file after 20261125120000, no BEGIN/COMMIT, private trigger, no Realtime', () => {
+    expect(c27Sql).toMatch(/create or replace function private\.carpool_reject_past_depart/);
+    expect(c27Sql).toMatch(/set search_path = ''/);
+    expect(c27Sql).toMatch(/เวลาออกเดินทางต้องเป็นอนาคต/);
+    expect(c27Sql).toMatch(
+      /revoke all on function private\.carpool_reject_past_depart\(\) from public, anon, authenticated;/,
+    );
+    expect(c27Sql).toMatch(/create trigger carpool_trips_depart_future/);
+    expect(c27Sql).toMatch(/t\.depart_at > pg_catalog\.now\(\)/);
+    expect(c27Sql).toMatch(
+      /grant execute on function public\.carpool_discover_trips\(\s*public\.carpool_trip_kind, text, text, text, text,\s*double precision, double precision, double precision, double precision, numeric\s*\) to authenticated, service_role;/,
+    );
+    expect(c27Sql).not.toMatch(/^\s*begin\s*;/im);
+    expect(c27Sql).not.toMatch(/^\s*commit\s*;/im);
+    expect(c27Sql).not.toMatch(/supabase_realtime/);
+    expect(c27Sql).not.toMatch(/grant execute on function private\.carpool_reject_past_depart/);
+    expect(testSql).toMatch(/insert past depart_at raises Thai/);
+    expect(testSql).toMatch(/discover excludes past depart_at/);
+    expect(testSql).toMatch(/existing past row can update other columns/);
+    expect(testSql).toMatch(/20261214120000_carpool_depart_future\.sql/);
   });
 });

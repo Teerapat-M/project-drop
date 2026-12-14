@@ -54,7 +54,7 @@ export function PlacePicker({
   const fitRoute = routePoints.length >= 2;
 
   useEffect(() => {
-    void provider.load();
+    void provider.load().catch(() => undefined);
   }, [provider]);
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { ErrorBoundary, MapCrashFallback } from '../components/ErrorBoundary';
 import type { LatLng, MapInstance, MarkerInstance } from './MapProvider';
 import { useMapProvider } from './MapsProvider';
 
@@ -30,7 +31,15 @@ type Props = {
   className?: string;
 };
 
-export function MapView({
+export function MapView(props: Props) {
+  return (
+    <ErrorBoundary fallback={<MapCrashFallback />}>
+      <MapCanvas {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function MapCanvas({
   center,
   path,
   encodedPolyline,
@@ -88,23 +97,30 @@ export function MapView({
     const el = hostRef.current;
     if (!el || !provider.available) return;
     let dead = false;
-    void provider.load().then(() => {
-      if (dead || !hostRef.current) return;
-      const map = provider.renderMap(hostRef.current, {
-        center: centerRef.current,
-        path: pathRef.current,
-        encodedPolyline: polyRef.current,
-        interactive: interactiveRef.current,
-        onClick: (coord) => clickRef.current?.(coord),
-      });
-      mapRef.current = map;
-      const initialPath = pathRef.current;
-      const fitPts = fitPoints(initialPath, markersRef.current);
-      if (fitToPath && fitPts.length >= 2) {
-        map.fitBounds(fitPts);
-      }
-      syncMarkers(map);
-    });
+    void provider
+      .load()
+      .then(() => {
+        if (dead || !hostRef.current || !provider.available) return;
+        try {
+          const map = provider.renderMap(hostRef.current, {
+            center: centerRef.current,
+            path: pathRef.current,
+            encodedPolyline: polyRef.current,
+            interactive: interactiveRef.current,
+            onClick: (coord) => clickRef.current?.(coord),
+          });
+          mapRef.current = map;
+          const initialPath = pathRef.current;
+          const fitPts = fitPoints(initialPath, markersRef.current);
+          if (fitToPath && fitPts.length >= 2) {
+            map.fitBounds(fitPts);
+          }
+          syncMarkers(map);
+        } catch {
+          /* missing Map / polyline — keep the empty host */
+        }
+      })
+      .catch(() => undefined);
     return () => {
       dead = true;
       markerRef.current.forEach((m) => m.destroy());
@@ -117,20 +133,33 @@ export function MapView({
   useEffect(() => {
     const fitPts = fitPoints(path, markers);
     if (fitToPath && fitPts.length >= 2) return;
-    mapRef.current?.setCenter(center);
+    try {
+      mapRef.current?.setCenter(center);
+    } catch {
+      /* map rejected */
+    }
   }, [center, fitToPath, path, markers]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.setPath(path ?? [], encodedPolyline);
-    const fitPts = fitPoints(path, markers);
-    if (fitToPath && fitPts.length >= 2) map.fitBounds(fitPts);
+    try {
+      map.setPath(path ?? [], encodedPolyline);
+      const fitPts = fitPoints(path, markers);
+      if (fitToPath && fitPts.length >= 2) map.fitBounds(fitPts);
+    } catch {
+      /* polyline / bounds rejected */
+    }
   }, [path, encodedPolyline, fitToPath, markers]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (map) syncMarkers(map);
+    if (!map) return;
+    try {
+      syncMarkers(map);
+    } catch {
+      /* marker update rejected */
+    }
   }, [markers, provider]);
 
   return <div ref={hostRef} className={className} data-testid="map-view" />;

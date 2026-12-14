@@ -92,6 +92,7 @@ describe('JoinTripPage', () => {
   it('ไม่มีสัมภาระ is a 44px label wrapping the checkbox', async () => {
     mockMatchMedia(390);
     renderJoin('/trips/demo-taxi-12km');
+    expect(await screen.findByTestId('join-estimate')).not.toHaveTextContent('ตัวอย่าง');
     const row = await screen.findByTestId('no-bags');
     expect(row.tagName).toBe('LABEL');
     expect(row).toHaveClass('tap-target');

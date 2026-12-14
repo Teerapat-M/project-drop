@@ -15,7 +15,7 @@ import { demoPreview } from '../fixtures';
 import { bindChat, openChat } from '../lib/chatEvents';
 import { VEHICLE_LABEL } from '../lib/carIcons';
 import { estimateViewerFareFromSeats } from '../lib/estimateFare';
-import { liters, thb } from '../lib/format';
+import { liters, sampleMark, thb } from '../lib/format';
 import { firstJoinBlocker, type JoinRouteStatus } from '../lib/joinRequirements';
 import { thaiRpcError } from '../lib/seatRpc';
 import { SEAT_LABELS } from '../lib/seats';
@@ -321,8 +321,9 @@ export function JoinTripPage() {
           <p className="muted" style={{ margin: 0 }}>
             คนขับ {preview.owner_display_name} · {VEHICLE_LABEL[preview.vehicle_type]}
           </p>
-          <p className="muted" style={{ margin: 0 }}>
-            {formatKm(preview.route_km)} กม. · ประมาณ {thb(est.amountThb)} ฿ เมื่อมี {est.payerCount} คน · ตัวอย่าง
+          <p className="muted" style={{ margin: 0 }} data-testid="join-estimate">
+            {formatKm(preview.route_km)} กม. · ประมาณ {thb(est.amountThb)} ฿ เมื่อมี {est.payerCount} คน
+            {sampleMark(demo)}
           </p>
         </div>
       </article>
