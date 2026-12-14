@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ErrorBoundary, MapCrashFallback } from '../components/ErrorBoundary';
 import type { LatLng, MapInstance, MarkerInstance } from './MapProvider';
@@ -56,6 +56,8 @@ function MapCanvas({
   className,
 }: Props) {
   const provider = useMapProvider();
+  const [crash, setCrash] = useState<Error | null>(null);
+  if (crash) throw crash;
   const hostRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapInstance | null>(null);
   const markerRef = useRef<Map<string, MarkerInstance>>(new Map());
@@ -124,6 +126,7 @@ function MapCanvas({
           syncMarkers(map);
         } catch (err) {
           warnMap('renderMap', err);
+          setCrash(err instanceof Error ? err : new Error(String(err)));
         }
       })
       .catch((err) => {
