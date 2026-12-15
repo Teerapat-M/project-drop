@@ -229,8 +229,18 @@ begin
        'anon',
        'public.carpool_list_chat_image_orphans()',
        'EXECUTE'
+     )
+     or has_function_privilege(
+       'authenticated',
+       'public.carpool_chat_image_is_orphan(text)',
+       'EXECUTE'
+     )
+     or has_function_privilege(
+       'anon',
+       'public.carpool_chat_image_is_orphan(text)',
+       'EXECUTE'
      ) then
-    raise exception 'authenticated/anon must not EXECUTE carpool_list_chat_image_orphans';
+    raise exception 'authenticated/anon must not EXECUTE carpool_list_chat_image_orphans or is_orphan';
   end if;
   if not has_table_privilege('authenticated', 'storage.objects', 'UPDATE')
      or not has_table_privilege('authenticated', 'storage.objects', 'DELETE') then
@@ -4243,6 +4253,19 @@ begin
   if n <> 1 then
     raise exception 'owner SELECT uploaded object: %', n;
   end if;
+  if not private.carpool_chat_storage_can_insert(
+    trip::text || '/' || gen_random_uuid()::text || '.jpg'
+  ) then
+    raise exception 'owner can_insert under cap should be true';
+  end if;
+  select count(*) into n
+    from pg_catalog.pg_locks
+   where locktype = 'advisory'
+     and classid = 81215120
+     and pid = pg_backend_pid();
+  if n < 1 then
+    raise exception 'upload cap advisory lock missing';
+  end if;
 
   insert into public.carpool_messages (trip_id, sender_id, body, image_path)
   values (trip, uid, null, obj);
@@ -4315,7 +4338,10 @@ begin
     );
   exception
     when others then
-      denied := true;
+      denied := sqlerrm like '%carpool_chat_image_cap%';
+      if not denied then
+        raise exception '21st upload expected carpool_chat_image_cap, got %', sqlerrm;
+      end if;
   end;
   if not denied then
     raise exception '21st upload in the same trip hour should be denied';
@@ -4334,7 +4360,10 @@ begin
     );
   exception
     when others then
-      denied := true;
+      denied := sqlerrm like '%carpool_chat_closed%';
+      if not denied then
+        raise exception 'closed trip expected carpool_chat_closed, got %', sqlerrm;
+      end if;
   end;
   if not denied then
     raise exception 'upload on cancelled trip should be denied';
@@ -4348,6 +4377,7 @@ begin
   perform tests.ok('chat image upload under hourly cap allowed');
   perform tests.ok('chat image upload over hourly cap denied');
   perform tests.ok('chat image upload denied when trip chat is closed');
+  perform tests.ok('chat image upload cap takes advisory lock');
 end $$;
 commit;
 
@@ -4502,15 +4532,22 @@ begin
   select id into trip from tests.ids where k = 'img_trip';
   select id into uid from tests.ids where k = 'owner';
   ghost := gen_random_uuid()::text || '/' || gen_random_uuid()::text || '.jpg';
-  insert into storage.objects (bucket_id, name, owner, metadata)
+  insert into storage.objects (bucket_id, name, owner, metadata, created_at)
   values (
-    'carpool-chat-images', ghost, uid, '{"mimetype":"image/jpeg"}'::jsonb
+    'carpool-chat-images', ghost, uid, '{"mimetype":"image/jpeg"}'::jsonb,
+    now() - interval '25 hours'
   );
   obj := trip::text || '/' || gen_random_uuid()::text || '.jpg';
   insert into storage.objects (bucket_id, name, owner, metadata, created_at)
   values (
     'carpool-chat-images', obj, uid, '{"mimetype":"image/jpeg"}'::jsonb,
     now() - interval '25 hours'
+  );
+  insert into storage.objects (bucket_id, name, owner, metadata)
+  values (
+    'carpool-chat-images',
+    gen_random_uuid()::text || '/' || gen_random_uuid()::text || '.jpg',
+    uid, '{"mimetype":"image/jpeg"}'::jsonb
   );
   select array_agg(o.name order by o.name)
     into names
@@ -4522,12 +4559,31 @@ begin
     raise exception 'unreferenced object older than 24h should be listed: %', names;
   end if;
   if exists (
+    select 1 from storage.objects o
+     where o.bucket_id = 'carpool-chat-images'
+       and o.created_at > now() - interval '1 hour'
+       and o.name = any (names)
+       and o.name not like trip::text || '/%'
+  ) then
+    raise exception 'recent missing-trip object must wait 24h grace: %', names;
+  end if;
+  if exists (
     select 1 from public.carpool_messages m
      where m.image_path = any (names)
   ) then
     raise exception 'referenced image_path must not be listed as orphan';
   end if;
+  if public.carpool_chat_image_is_orphan(ghost) is not true then
+    raise exception 'is_orphan should be true for aged missing-trip object';
+  end if;
+  if public.carpool_chat_image_is_orphan(
+    (select m.image_path from public.carpool_messages m
+      where m.image_path is not null limit 1)
+  ) then
+    raise exception 'is_orphan should be false for a referenced image_path';
+  end if;
   perform tests.ok('chat image orphan list after grace or missing trip');
+  perform tests.ok('chat image is_orphan re-check before delete');
 
   begin
     execute 'set local role authenticated';
@@ -4548,7 +4604,7 @@ declare
   n int;
 begin
   select count(*) into n from tests.passed;
-  if n < 115 then
+  if n < 117 then
     raise exception 'too few behavioral RLS cases: %', n;
   end if;
   raise notice 'carpool behavioral RLS cases passed: %', n;

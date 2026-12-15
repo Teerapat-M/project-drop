@@ -777,6 +777,11 @@ describe('carpool chat image messages', () => {
     expect(c28Sql).toMatch(/o\.owner is not distinct from uid/);
     expect(c28Sql).toMatch(/metadata->>'mimetype'/);
     expect(c28Sql).toMatch(/create or replace function public\.carpool_list_chat_image_orphans/);
+    expect(c28Sql).toMatch(/create or replace function public\.carpool_chat_image_is_orphan/);
+    expect(c28Sql).toMatch(/pg_advisory_xact_lock/);
+    expect(c28Sql).toMatch(/raise exception 'carpool_chat_closed'/);
+    expect(c28Sql).toMatch(/raise exception 'carpool_chat_image_cap'/);
+    expect(c28Sql).not.toMatch(/current_user/);
     expect(c28Sql).toMatch(/interval '24 hours'/);
     expect(c28Sql).toMatch(/set search_path = ''/);
     expect(c28Sql).toMatch(/security definer/);
@@ -791,6 +796,9 @@ describe('carpool chat image messages', () => {
     );
     expect(c28Sql).toMatch(
       /grant execute on function public\.carpool_list_chat_image_orphans\(\) to service_role;/,
+    );
+    expect(c28Sql).toMatch(
+      /grant execute on function public\.carpool_chat_image_is_orphan\(text\) to service_role;/,
     );
     expect(c28Sql).not.toMatch(/grant execute on function public\.carpool_\w+\([^)]*\) to authenticated/);
     expect(c28Sql).not.toMatch(/\snot valid\b/i);
@@ -828,6 +836,8 @@ describe('carpool chat image messages', () => {
     expect(testSql).toMatch(/chat image upload over hourly cap denied/);
     expect(testSql).toMatch(/chat image upload denied when trip chat is closed/);
     expect(testSql).toMatch(/chat image orphan list after grace or missing trip/);
+    expect(testSql).toMatch(/chat image upload cap takes advisory lock/);
+    expect(testSql).toMatch(/chat image is_orphan re-check before delete/);
     expect(testSql).toMatch(/20261215120000_carpool_chat_images\.sql/);
   });
 });
