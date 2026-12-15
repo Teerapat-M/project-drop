@@ -9,6 +9,7 @@ import { FareSummaryPage } from './screens/FareSummaryPage';
 import { JoinTripPage } from './screens/JoinTripPage';
 import { AccountPage } from './screens/AccountPage';
 import { HistoryPage } from './screens/HistoryPage';
+import { FeaturesPage } from './screens/FeaturesPage';
 import { NotFoundPage } from './screens/NotFoundPage';
 import { StubPage } from './screens/StubPage';
 import { BookedTripPage } from './screens/BookedTripPage';
@@ -55,7 +56,7 @@ export function App() {
         <Route path="/chat" element={<StubPage name="chat" />} />
         <Route path="/parcels" element={<StubPage name="parcels" />} />
         <Route path="/donate" element={<StubPage name="donate" />} />
-        <Route path="/features" element={<StubPage name="features" />} />
+        <Route path="/features" element={<FeaturesPage />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
