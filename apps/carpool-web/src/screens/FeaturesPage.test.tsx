@@ -55,15 +55,19 @@ describe('FeaturesPage', () => {
     expect(shipped).toHaveTextContent('สร้างทริป');
     expect(shipped).toHaveTextContent('ค้นหาใกล้เคียงตามรัศมี');
     expect(shipped).toHaveTextContent('แชทกับเพื่อนร่วมทาง');
+    expect(shipped).toHaveTextContent('ส่งรูปในแชท');
+    expect(shipped).not.toHaveTextContent('ยังไม่ส่งรูป');
+    expect(shipped).not.toHaveTextContent('แค่ข้อความ');
+    expect(screen.getByTestId('feature-chat-images')).toHaveTextContent('เปิดใช้แล้ว');
     expect(shipped).toHaveTextContent('ซ่อนตำแหน่งปลายทางจริง');
 
     const ideas = screen.getByTestId('ideas-section');
     expect(ideas).toHaveTextContent('ไอเดีย / กำลังจะมา');
     expect(ideas).toHaveTextContent('ยืนยันตัวตนด้วย LINE Login และเบอร์โทร');
     expect(ideas).toHaveTextContent('LINE LIFF');
-    expect(ideas).toHaveTextContent('ส่งรูปในแชท');
-    expect(ideas).toHaveTextContent('กำลังทำ');
-    expect(ideas).toHaveTextContent('กำลังพัฒนาอยู่ ตอนนี้แชทส่งได้แค่ข้อความ');
+    expect(ideas).not.toHaveTextContent('ส่งรูปในแชท');
+    expect(ideas).not.toHaveTextContent('กำลังทำ');
+    expect(ideas).not.toHaveTextContent('กำลังพัฒนาอยู่ ตอนนี้แชทส่งได้แค่ข้อความ');
     expect(ideas).toHaveTextContent('PostGIS');
     expect(ideas).toHaveTextContent('หน้าเปล่า (กำลังพัฒนา)');
     expect(ideas).not.toHaveTextContent('ThaID');

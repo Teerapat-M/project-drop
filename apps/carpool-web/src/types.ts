@@ -91,7 +91,8 @@ export type ChatMessage = {
   trip_id: string;
   sender_id: string;
   sender_name: string;
-  body: string;
+  body: string | null;
+  image_path?: string | null;
   created_at: string;
   mine?: boolean;
 };

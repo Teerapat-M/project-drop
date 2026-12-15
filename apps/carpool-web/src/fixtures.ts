@@ -429,6 +429,16 @@ export const DEMO_MESSAGES: ChatMessage[] = [
     created_at: fromNow(-2 * MIN),
     mine: true,
   },
+  {
+    id: 'm-img',
+    trip_id: 'demo-mint',
+    sender_id: 'you',
+    sender_name: 'คุณ',
+    body: null,
+    image_path: '/assets/speech_balloon_3d.png',
+    created_at: fromNow(-1 * MIN),
+    mine: true,
+  },
 ];
 
 export function demoMessagesFor(tripId: string): ChatMessage[] {
