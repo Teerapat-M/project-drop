@@ -94,7 +94,13 @@ const SHIPPED: Item[] = [
     id: 'chat',
     status: 'done',
     title: 'แชทกับเพื่อนร่วมทาง',
-    body: 'เปิดแผ่นแชทจากทริปที่คุณสร้างหรือจอง ส่งข้อความได้ (ยังไม่ส่งรูป)',
+    body: 'เปิดแผ่นแชทจากทริปที่คุณสร้างหรือจอง ส่งข้อความได้',
+  },
+  {
+    id: 'chat-images',
+    status: 'done',
+    title: 'ส่งรูปในแชท',
+    body: 'แนบรูป JPEG PNG หรือ WebP ในแชททริป ดูภาพย่อแล้วขยายเต็มจอ',
   },
   {
     id: 'maps-fallback',
@@ -176,12 +182,6 @@ const IDEAS: Item[] = [
     status: 'idea',
     title: 'LINE LIFF และบัญชีทางการ LINE',
     body: 'ไอเดีย: เปิดแอปใน LINE และใช้บัญชีทางการส่งการแจ้งเตือนทริป',
-  },
-  {
-    id: 'chat-images',
-    status: 'progress',
-    title: 'ส่งรูปในแชท',
-    body: 'กำลังพัฒนาอยู่ ตอนนี้แชทส่งได้แค่ข้อความ',
   },
   {
     id: 'postgis',
