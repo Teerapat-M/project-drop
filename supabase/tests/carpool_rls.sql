@@ -2,8 +2,9 @@
 -- 20261118120000_carpool_trip_stops.sql, 20261118130000_carpool_taxi_trunk.sql,
 -- 20261118140000_carpool_c24_lows.sql,
 -- 20261118150000_carpool_c25_drop_admin_geo_reqs.sql,
--- 20261125120000_carpool_web_finish.sql, and
--- 20261214120000_carpool_depart_future.sql.
+-- 20261125120000_carpool_web_finish.sql,
+-- 20261214120000_carpool_depart_future.sql, and
+-- 20261215120000_carpool_chat_images.sql.
 -- Taxi-trunk backfill (legacy 100×50×50) runs in run-carpool-rls.sh around
 -- that migration, via carpool_taxi_trunk_seed.sql / carpool_taxi_trunk_backfill.sql.
 -- CI: supabase/tests/run-carpool-rls.sh (shim + profiles + carpool on ephemeral Postgres).
@@ -186,6 +187,13 @@ begin
   if not has_function_privilege('authenticated', 'private.carpool_trip_chat_open(uuid)', 'EXECUTE') then
     raise exception 'authenticated must EXECUTE private.carpool_trip_chat_open';
   end if;
+  if not has_function_privilege(
+       'authenticated',
+       'private.carpool_chat_storage_participant(text)',
+       'EXECUTE'
+     ) then
+    raise exception 'authenticated must EXECUTE private.carpool_chat_storage_participant';
+  end if;
   if has_function_privilege('authenticated', 'private.carpool_is_participant(uuid, uuid)', 'EXECUTE') then
     raise exception 'authenticated must not EXECUTE two-arg private.carpool_is_participant';
   end if;
@@ -237,7 +245,8 @@ begin
     raise exception 'authenticated must not EXECUTE detour floor helpers';
   end if;
   if has_function_privilege('anon', 'private.carpool_is_participant(uuid)', 'EXECUTE')
-     or has_function_privilege('anon', 'private.carpool_is_trip_owner(uuid)', 'EXECUTE') then
+     or has_function_privilege('anon', 'private.carpool_is_trip_owner(uuid)', 'EXECUTE')
+     or has_function_privilege('anon', 'private.carpool_chat_storage_participant(text)', 'EXECUTE') then
     raise exception 'anon must not EXECUTE carpool policy helpers';
   end if;
   if has_column_privilege('authenticated', 'public.carpool_bookings', 'detour_km', 'UPDATE') then
@@ -472,6 +481,68 @@ begin
     ) then
       raise exception '% RLS is not enabled', t;
     end if;
+  end loop;
+end $$;
+
+-- Chat image bucket + storage policies (stub schema in CI).
+do $$
+declare
+  n int;
+  pol text;
+begin
+  if not exists (
+    select 1 from storage.buckets
+     where id = 'carpool-chat-images'
+       and public = false
+       and file_size_limit = 5242880
+       and allowed_mime_types @> array['image/jpeg', 'image/png', 'image/webp']
+  ) then
+    raise exception 'carpool-chat-images bucket must be private, 5 MB, jpeg/png/webp';
+  end if;
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public'
+       and table_name = 'carpool_messages'
+       and column_name = 'image_path'
+  ) then
+    raise exception 'carpool_messages.image_path missing';
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'carpool_messages_has_body_or_image'
+  ) then
+    raise exception 'carpool_messages_has_body_or_image missing';
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'carpool_messages_image_path_trip'
+  ) then
+    raise exception 'carpool_messages_image_path_trip missing';
+  end if;
+  select count(*) into n
+    from pg_policy p
+    join pg_class c on c.oid = p.polrelid
+    join pg_namespace ns on ns.oid = c.relnamespace
+   where ns.nspname = 'storage'
+     and c.relname = 'objects'
+     and p.polname in (
+       'carpool_chat_images_select_participants',
+       'carpool_chat_images_insert_participants'
+     );
+  if n <> 2 then
+    raise exception 'expected 2 carpool chat image storage policies, got %', n;
+  end if;
+  for pol in
+    select p.polname
+      from pg_policy p
+      join pg_class c on c.oid = p.polrelid
+      join pg_namespace ns on ns.oid = c.relnamespace
+     where ns.nspname = 'storage'
+       and c.relname = 'objects'
+       and p.polname like 'carpool_chat_images%'
+       and p.polcmd in ('w', 'd') -- UPDATE / DELETE
+  loop
+    raise exception 'chat image storage must not allow %', pol;
   end loop;
 end $$;
 
@@ -4053,12 +4124,271 @@ begin
   perform tests.ok('setting depart_at to infinity is still rejected');
 end $$;
 
+-- Chat images: participant upload/read; non-participant and anon denied;
+-- image_path must belong to this trip's folder.
+begin;
+select tests.login(id) from tests.ids where k = 'owner';
+set local role authenticated;
+do $$
+declare
+  uid uuid;
+  trip uuid;
+  other uuid;
+  obj text;
+  n int;
+begin
+  select id into uid from tests.ids where k = 'owner';
+  insert into public.carpool_trips (
+    owner_id, kind, vehicle_type, car_icon,
+    trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+    pickup_label, pickup_lat, pickup_lng,
+    dest_label, dest_lat, dest_lng, depart_at, status
+  ) values (
+    uid, 'private', 'sedan', 'sedan',
+    100, 50, 50, 12,
+    'เชียงใหม่', 18.7888, 98.985,
+    'ลำพูน', 18.574, 99.009, now() + interval '2 day', 'open'
+  ) returning id into trip;
+  insert into tests.ids (k, id) values ('img_trip', trip);
+
+  insert into public.carpool_trips (
+    owner_id, kind, vehicle_type, car_icon,
+    trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+    pickup_label, pickup_lat, pickup_lng,
+    dest_label, dest_lat, dest_lng, depart_at, status
+  ) values (
+    uid, 'private', 'sedan', 'sedan',
+    100, 50, 50, 8,
+    'เชียงใหม่', 18.7888, 98.985,
+    'ลำพูน', 18.574, 99.009, now() + interval '3 day', 'open'
+  ) returning id into other;
+  insert into tests.ids (k, id) values ('img_other_trip', other);
+
+  obj := trip::text || '/' || gen_random_uuid()::text || '.jpg';
+  insert into storage.objects (bucket_id, name)
+  values ('carpool-chat-images', obj);
+  select count(*) into n
+    from storage.objects
+   where bucket_id = 'carpool-chat-images' and name = obj;
+  if n <> 1 then
+    raise exception 'owner SELECT uploaded object: %', n;
+  end if;
+
+  insert into public.carpool_messages (trip_id, sender_id, body, image_path)
+  values (trip, uid, null, obj);
+  select count(*) into n
+    from public.carpool_messages
+   where trip_id = trip and image_path = obj;
+  if n <> 1 then
+    raise exception 'owner image-only message: %', n;
+  end if;
+
+  begin
+    insert into public.carpool_messages (trip_id, sender_id, body, image_path)
+    values (
+      trip, uid, 'x',
+      other::text || '/' || gen_random_uuid()::text || '.jpg'
+    );
+    raise exception 'expected foreign image_path reject';
+  exception
+    when check_violation then
+      null;
+    when others then
+      if sqlerrm like '%expected foreign image_path reject%' then
+        raise;
+      end if;
+      raise exception 'foreign image_path: % %', sqlstate, sqlerrm;
+  end;
+
+  begin
+    insert into public.carpool_messages (trip_id, sender_id, body, image_path)
+    values (trip, uid, null, null);
+    raise exception 'expected empty message reject';
+  exception
+    when check_violation then
+      null;
+    when others then
+      if sqlerrm like '%expected empty message reject%' then
+        raise;
+      end if;
+      raise exception 'empty message: % %', sqlstate, sqlerrm;
+  end;
+
+  begin
+    update storage.objects
+       set metadata = '{"x":1}'::jsonb
+     where bucket_id = 'carpool-chat-images' and name = obj;
+    if found then
+      raise exception 'UPDATE storage.objects should be denied';
+    end if;
+  exception
+    when insufficient_privilege then
+      null;
+  end;
+  begin
+    delete from storage.objects
+     where bucket_id = 'carpool-chat-images' and name = obj;
+    if found then
+      raise exception 'DELETE storage.objects should be denied';
+    end if;
+  exception
+    when insufficient_privilege then
+      null;
+  end;
+
+  perform tests.ok('participant can upload and read chat image');
+  perform tests.ok('participant can insert image-only message');
+  perform tests.ok('foreign trip image_path rejected');
+  perform tests.ok('empty message without image rejected');
+  perform tests.ok('chat image objects have no update or delete policy');
+end $$;
+commit;
+
+begin;
+select tests.login(id) from tests.ids where k = 'rider';
+set local role authenticated;
+do $$
+declare
+  trip uuid;
+  uid uuid;
+  obj text;
+  n int;
+  rec public.carpool_bookings;
+begin
+  select id into trip from tests.ids where k = 'img_trip';
+  select id into uid from tests.ids where k = 'rider';
+  rec := public.carpool_book_seat(
+    trip, 'front_passenger', 'ลำพูน', 18.574, 99.009, 0, null, null, null
+  );
+  if rec.rider_id is distinct from uid then
+    raise exception 'img trip book_seat rider mismatch';
+  end if;
+  select count(*) into n
+    from storage.objects
+   where bucket_id = 'carpool-chat-images'
+     and name like trip::text || '/%';
+  if n < 1 then
+    raise exception 'booked rider SELECT chat images: %', n;
+  end if;
+  obj := trip::text || '/' || gen_random_uuid()::text || '.png';
+  insert into storage.objects (bucket_id, name)
+  values ('carpool-chat-images', obj);
+  insert into public.carpool_messages (trip_id, sender_id, body, image_path)
+  values (trip, uid, 'ดูรูป', obj);
+  perform tests.ok('booked rider can upload and read chat image');
+end $$;
+commit;
+
+begin;
+select tests.login(id) from tests.ids where k = 'stranger';
+set local role authenticated;
+do $$
+declare
+  trip uuid;
+  uid uuid;
+  obj text;
+  n int;
+  denied boolean := false;
+begin
+  select id into trip from tests.ids where k = 'img_trip';
+  select id into uid from tests.ids where k = 'stranger';
+  select count(*) into n
+    from storage.objects
+   where bucket_id = 'carpool-chat-images'
+     and name like trip::text || '/%';
+  if n <> 0 then
+    raise exception 'non-participant SELECT storage.objects should be 0, got %', n;
+  end if;
+  select count(*) into n
+    from public.carpool_messages
+   where trip_id = trip and image_path is not null;
+  if n <> 0 then
+    raise exception 'non-participant SELECT image messages should be 0, got %', n;
+  end if;
+  obj := trip::text || '/' || gen_random_uuid()::text || '.jpg';
+  begin
+    insert into storage.objects (bucket_id, name)
+    values ('carpool-chat-images', obj);
+  exception
+    when others then
+      denied := true;
+  end;
+  if not denied then
+    raise exception 'non-participant INSERT storage.objects should fail';
+  end if;
+  denied := false;
+  begin
+    insert into public.carpool_messages (trip_id, sender_id, body, image_path)
+    values (trip, uid, null, obj);
+  exception
+    when others then
+      denied := true;
+  end;
+  if not denied then
+    raise exception 'non-participant INSERT image message should fail';
+  end if;
+  perform tests.ok('non-participant denied upload and read on storage.objects and image messages');
+end $$;
+commit;
+
+do $$
+declare
+  trip uuid;
+  obj text;
+  denied boolean := false;
+begin
+  select id into trip from tests.ids where k = 'img_trip';
+  obj := trip::text || '/' || gen_random_uuid()::text || '.jpg';
+  begin
+    execute 'set local role anon';
+    execute format(
+      'insert into storage.objects (bucket_id, name) values (%L, %L)',
+      'carpool-chat-images', obj
+    );
+  exception
+    when others then
+      denied := true;
+  end;
+  execute 'reset role';
+  if not denied then
+    raise exception 'anon INSERT storage.objects should be denied';
+  end if;
+  denied := false;
+  begin
+    execute 'set local role anon';
+    execute 'select count(*) from storage.objects';
+  exception
+    when others then
+      denied := true;
+  end;
+  execute 'reset role';
+  if not denied then
+    raise exception 'anon SELECT storage.objects should be denied';
+  end if;
+  denied := false;
+  begin
+    execute 'set local role anon';
+    execute format(
+      'insert into public.carpool_messages (trip_id, sender_id, body, image_path) values (%L::uuid, %L::uuid, null, %L)',
+      trip, trip, obj
+    );
+  exception
+    when others then
+      denied := true;
+  end;
+  execute 'reset role';
+  if not denied then
+    raise exception 'anon INSERT image message should be denied';
+  end if;
+  perform tests.ok('anon denied chat image storage');
+end $$;
+
 do $$
 declare
   n int;
 begin
   select count(*) into n from tests.passed;
-  if n < 102 then
+  if n < 110 then
     raise exception 'too few behavioral RLS cases: %', n;
   end if;
   raise notice 'carpool behavioral RLS cases passed: %', n;

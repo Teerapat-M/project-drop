@@ -15,6 +15,8 @@ PSQL=(psql -h "$PGHOST" -p "$PGPORT" -v ON_ERROR_STOP=1 \
   -v pghost="$PGHOST" -v pgport="$PGPORT" \
   -v pguser="$PGUSER" -v pgpassword="$PGPASSWORD")
 "${PSQL[@]}" -f "$ROOT/supabase/tests/shim.sql"
+# CI Postgres has no storage schema. Stub only; never in a migration.
+"${PSQL[@]}" -f "$ROOT/supabase/tests/storage_stub.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/migrations/20261110120000_profiles.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/migrations/20261118100000_carpool.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/migrations/20261118120000_carpool_trip_stops.sql"
@@ -27,4 +29,5 @@ PSQL=(psql -h "$PGHOST" -p "$PGPORT" -v ON_ERROR_STOP=1 \
 "${PSQL[@]}" -f "$ROOT/supabase/migrations/20261118150000_carpool_c25_drop_admin_geo_reqs.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/migrations/20261125120000_carpool_web_finish.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/migrations/20261214120000_carpool_depart_future.sql"
+"${PSQL[@]}" -f "$ROOT/supabase/migrations/20261215120000_carpool_chat_images.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/tests/carpool_rls.sql"
