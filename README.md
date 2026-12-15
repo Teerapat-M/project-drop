@@ -168,6 +168,8 @@ Copy `.env.example` (root or per app). Never commit `.env` files or live keys. D
 
 Do **not** put `GEMINI_API_KEY` (or any translation secret) in Expo / `EXPO_PUBLIC_*`.
 
+Daily carpool chat-image orphan cleanup: schedule a POST to `/internal/carpool-chat-images/cleanup` with `Authorization: Bearer $CARPOOL_CHAT_IMAGE_CRON_SECRET` (Render Cron Job or any scheduler). Placeholders only; see `docs/carpool-chat-image-cleanup.md`. Apply `supabase/migrations/20261215120000_carpool_chat_images.sql` before deploying carpool-web.
+
 ## Scripts
 
 From repo root:
