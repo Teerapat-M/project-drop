@@ -2,6 +2,7 @@ import express from 'express';
 import { createAuthMiddleware, type AuthLocals } from './auth/middleware';
 import { loadMe, type LoadMe } from './auth/me';
 import { verifySupabaseJwt, type JwtVerifyFn } from './auth/verifyJwt';
+import { mountCarpoolChatImageCleanup } from './carpool/chatImages';
 import { mountChatRoutes } from './chat/routes';
 import { createSupabaseChatService, type ChatService } from './chat/service';
 import { mountRideRoutes } from './rides/routes';
@@ -43,6 +44,7 @@ export function createApp(deps: AppDeps = {}) {
 
   mountRideRoutes(app, requireAuth, rides, fetchMe);
   mountChatRoutes(app, requireAuth, chat, fetchMe);
+  mountCarpoolChatImageCleanup(app);
 
   return app;
 }

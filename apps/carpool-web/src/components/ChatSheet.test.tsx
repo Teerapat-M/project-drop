@@ -98,6 +98,25 @@ describe('chat bubble and sheet', () => {
     fireEvent.click(screen.getByTestId('chat-lightbox'));
     expect(screen.queryByTestId('chat-lightbox')).toBeNull();
   });
+
+  it('closes the lightbox on Escape', () => {
+    mockMatchMedia(390);
+    render(
+      <AuthProvider>
+        <MemoryRouter>
+          <Layout />
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    act(() => {
+      bindChat('demo-mint');
+    });
+    fireEvent.click(screen.getByTestId('chat-bubble'));
+    fireEvent.click(screen.getByTestId('chat-msg-thumb'));
+    expect(screen.getByTestId('chat-lightbox')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('chat-lightbox')).toBeNull();
+  });
 });
 
 describe('chat image attach', () => {

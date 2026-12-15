@@ -880,6 +880,20 @@ a {
   color: #fff;
 }
 
+.chat-img-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 0;
+  color: var(--drop-muted);
+  font-size: 14px;
+}
+
+.chat-img-failed p {
+  margin: 0;
+}
+
 .map-placeholder {
   min-height: 140px;
   background: #f3f3f3;

@@ -1,3 +1,4 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CHAT_IMAGE_BUCKET,
@@ -12,12 +13,19 @@ import {
   fitLongEdge,
   isDirectImageSrc,
   matchesMagic,
+  resetChatImageUrlCache,
   resizeChatImage,
+  signChatImageWithCache,
   signedUrlRefreshMs,
+  thaiChatImageError,
   uploadChatImage,
+  useChatImageUrl,
   validateChatImage,
   type ChatUploadClient,
 } from './chatImage';
+
+const getSupabase = vi.hoisted(() => vi.fn(() => null as ChatUploadClient | null));
+vi.mock('../supabase', () => ({ getSupabase }));
 
 function bytesFile(bytes: number[], name: string, type: string, size?: number): File {
   const buf = new Uint8Array(bytes);
@@ -84,11 +92,21 @@ describe('fitLongEdge / ext', () => {
     expect(extForMime('image/gif')).toBeNull();
   });
 
-  it('treats blob/data/app paths as direct srcs, not storage paths', () => {
-    expect(isDirectImageSrc('blob:http://localhost/1')).toBe(true);
-    expect(isDirectImageSrc('data:image/png;base64,xx')).toBe(true);
-    expect(isDirectImageSrc('/assets/x.png')).toBe(true);
-    expect(isDirectImageSrc('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/x.jpg')).toBe(false);
+  it('treats blob/data/app paths as direct srcs only in demo mode', () => {
+    expect(isDirectImageSrc('blob:http://localhost/1')).toBe(false);
+    expect(isDirectImageSrc('/assets/x.png')).toBe(false);
+    expect(isDirectImageSrc('blob:http://localhost/1', true)).toBe(true);
+    expect(isDirectImageSrc('data:image/png;base64,xx', true)).toBe(true);
+    expect(isDirectImageSrc('/assets/x.png', true)).toBe(true);
+    expect(isDirectImageSrc('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/x.jpg', true)).toBe(false);
+  });
+
+  it('maps unknown errors to Thai, never raw English', () => {
+    expect(thaiChatImageError(new Error('new row violates row-level security'))).toBe(
+      CHAT_IMAGE_ERR_UPLOAD,
+    );
+    expect(thaiChatImageError(new Error(CHAT_IMAGE_ERR_SIZE))).toBe(CHAT_IMAGE_ERR_SIZE);
+    expect(thaiChatImageError('boom')).toBe(CHAT_IMAGE_ERR_UPLOAD);
   });
 
   it('builds <trip_id>/<uuid>.ext lowercase', () => {
@@ -154,6 +172,11 @@ describe('resizeChatImage', () => {
 });
 
 describe('uploadChatImage / signed URLs', () => {
+  afterEach(() => {
+    resetChatImageUrlCache();
+    getSupabase.mockReturnValue(null);
+  });
+
   it('uploads to the private bucket with progress and returns the object path', async () => {
     const progress: number[] = [];
     const upload = vi.fn().mockResolvedValue({ error: null });
@@ -207,7 +230,7 @@ describe('uploadChatImage / signed URLs', () => {
     ).rejects.toThrow(CHAT_IMAGE_ERR_UPLOAD);
   });
 
-  it('createSignedUrl uses the private bucket and a short TTL; local paths skip signing', async () => {
+  it('createSignedUrl uses the private bucket and a short TTL', async () => {
     const createSignedUrl = vi.fn().mockResolvedValue({
       data: { signedUrl: 'https://example.supabase.co/sign/x?token=1' },
       error: null,
@@ -229,8 +252,56 @@ describe('uploadChatImage / signed URLs', () => {
       '11111111-1111-1111-1111-111111111111/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jpg',
       CHAT_IMAGE_SIGNED_TTL_SEC,
     );
-    expect(await createChatImageSignedUrl(client, '/assets/x.png')).toBe('/assets/x.png');
+  });
+
+  it('shares one signed-URL cache per path', async () => {
+    resetChatImageUrlCache();
+    const createSignedUrl = vi.fn().mockResolvedValue({
+      data: { signedUrl: 'https://example.supabase.co/sign/shared' },
+      error: null,
+    });
+    const client: ChatUploadClient = {
+      storage: { from: () => ({ upload: vi.fn(), createSignedUrl }) },
+    };
+    const path =
+      '11111111-1111-1111-1111-111111111111/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jpg';
+    const [a, b] = await Promise.all([
+      signChatImageWithCache(client, path),
+      signChatImageWithCache(client, path),
+    ]);
+    expect(a).toBe('https://example.supabase.co/sign/shared');
+    expect(b).toBe(a);
     expect(createSignedUrl).toHaveBeenCalledTimes(1);
+    expect(await signChatImageWithCache(client, path)).toBe(a);
+    expect(createSignedUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('useChatImageUrl retries after a failed sign and uses demo srcs without signing', async () => {
+    resetChatImageUrlCache();
+    const createSignedUrl = vi
+      .fn()
+      .mockResolvedValueOnce({ data: null, error: { message: 'nope' } })
+      .mockResolvedValueOnce({
+        data: { signedUrl: 'https://example.supabase.co/sign/retry' },
+        error: null,
+      });
+    getSupabase.mockReturnValue({
+      storage: { from: () => ({ upload: vi.fn(), createSignedUrl }) },
+    });
+    const path =
+      '11111111-1111-1111-1111-111111111111/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jpg';
+    const { result } = renderHook(() => useChatImageUrl(path, false));
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.src).toBeNull();
+    await act(async () => {
+      result.current.retry();
+    });
+    await waitFor(() => expect(result.current.src).toBe('https://example.supabase.co/sign/retry'));
+    expect(result.current.failed).toBe(false);
+
+    const demo = renderHook(() => useChatImageUrl('/assets/x.png', true));
+    expect(demo.result.current.src).toBe('/assets/x.png');
+    expect(demo.result.current.failed).toBe(false);
   });
 
   it('returns null when signing fails (never a public URL)', async () => {

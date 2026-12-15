@@ -63,7 +63,7 @@ update public.profiles set role = 'admin' where id = '<auth user uuid>';
 
    Admins can enable trip PIN for a rider with `update public.profiles set trip_pin_enabled = true where id = '<rider uuid>';` (non-admins cannot).
 
-`SUPABASE_SERVICE_ROLE_KEY` is optional for `/me` and Trip PIN (`verify_trip_pin` is a security-definer RPC the assigned driver calls with their user JWT). Set it on Render so the chat endpoint can persist `translated_text` / `source_lang` / `target_lang` (those columns are not granted to `authenticated`). Without it, messages still deliver with `translated_text` null.
+`SUPABASE_SERVICE_ROLE_KEY` is optional for `/me` and Trip PIN (`verify_trip_pin` is a security-definer RPC the assigned driver calls with their user JWT). Set it on Render so the chat endpoint can persist `translated_text` / `source_lang` / `target_lang` (those columns are not granted to `authenticated`). Without it, messages still deliver with `translated_text` null. The same key is required for `POST /internal/carpool-chat-images/cleanup`, which deletes orphan chat-image files through the Storage API (deleting `storage.objects` rows does not remove hosted files).
 
 ## Map, search, fare, rides
 
@@ -162,7 +162,7 @@ Copy `.env.example` (root or per app). Never commit `.env` files or live keys. D
 | App | Variables |
 |-----|-----------|
 | Mobile | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_ENABLE_PHONE_OTP` (default false), `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_MAP_STYLE_URL`, `EXPO_PUBLIC_GEOCODER_URL`, `EXPO_PUBLIC_OSRM_URL` |
-| Server | `PORT`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, optional `SUPABASE_JWT_SECRET`, optional `SUPABASE_SERVICE_ROLE_KEY`, optional `GEMINI_API_KEY`, optional `GEMINI_MODEL`, optional `TRANSLATION_PROVIDER`, optional `MYMEMORY_EMAIL`, optional `TRANSLATION_TIMEOUT_MS` |
+| Server | `PORT`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, optional `SUPABASE_JWT_SECRET`, optional `SUPABASE_SERVICE_ROLE_KEY`, optional `CARPOOL_CHAT_IMAGE_CRON_SECRET` (Bearer for `POST /internal/carpool-chat-images/cleanup`), optional `GEMINI_API_KEY`, optional `GEMINI_MODEL`, optional `TRANSLATION_PROVIDER`, optional `MYMEMORY_EMAIL`, optional `TRANSLATION_TIMEOUT_MS` |
 | Admin | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` |
 | Carpool web | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, optional `VITE_GOOGLE_MAPS_API_KEY` (same project as Drop; placeholders in `apps/carpool-web/.env.example`) |
 

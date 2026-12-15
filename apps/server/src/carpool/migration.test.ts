@@ -767,7 +767,17 @@ describe('carpool chat image messages', () => {
     expect(c28Sql).toMatch(/carpool_messages_has_body_or_image/);
     expect(c28Sql).toMatch(/carpool_messages_image_path_trip/);
     expect(c28Sql).toMatch(/private\.carpool_is_participant/);
+    expect(c28Sql).toMatch(/private\.carpool_trip_chat_open/);
     expect(c28Sql).toMatch(/create or replace function private\.carpool_chat_storage_participant/);
+    expect(c28Sql).toMatch(/create or replace function private\.carpool_chat_storage_can_insert/);
+    expect(c28Sql).toMatch(/create or replace function private\.carpool_chat_image_path_ok/);
+    expect(c28Sql).toMatch(/create or replace function private\.carpool_chat_image_upload_limit/);
+    expect(c28Sql).toMatch(/select 20;/);
+    expect(c28Sql).toMatch(/interval '1 hour'/);
+    expect(c28Sql).toMatch(/o\.owner is not distinct from uid/);
+    expect(c28Sql).toMatch(/metadata->>'mimetype'/);
+    expect(c28Sql).toMatch(/create or replace function public\.carpool_list_chat_image_orphans/);
+    expect(c28Sql).toMatch(/interval '24 hours'/);
     expect(c28Sql).toMatch(/set search_path = ''/);
     expect(c28Sql).toMatch(/security definer/);
     expect(c28Sql).toMatch(
@@ -776,7 +786,14 @@ describe('carpool chat image messages', () => {
     expect(c28Sql).toMatch(
       /revoke all on function private\.carpool_chat_storage_participant\(text\) from public, anon;/,
     );
-    expect(c28Sql).not.toMatch(/grant execute on function public\.carpool_/);
+    expect(c28Sql).toMatch(
+      /grant execute on function private\.carpool_chat_storage_can_insert\(text\) to authenticated;/,
+    );
+    expect(c28Sql).toMatch(
+      /grant execute on function public\.carpool_list_chat_image_orphans\(\) to service_role;/,
+    );
+    expect(c28Sql).not.toMatch(/grant execute on function public\.carpool_\w+\([^)]*\) to authenticated/);
+    expect(c28Sql).not.toMatch(/\snot valid\b/i);
     expect(c28Sql).not.toMatch(/^\s*begin\s*;/im);
     expect(c28Sql).not.toMatch(/^\s*commit\s*;/im);
     expect(c28Sql).not.toMatch(/supabase_realtime/);
@@ -794,6 +811,9 @@ describe('carpool chat image messages', () => {
     expect(storageStubSql).toMatch(/create schema if not exists storage/);
     expect(storageStubSql).toMatch(/create table if not exists storage\.objects/);
     expect(storageStubSql).toMatch(/force row level security/);
+    expect(storageStubSql).toMatch(
+      /grant select, insert, update, delete on table storage\.objects to authenticated/,
+    );
     expect(testSql).toMatch(/participant can upload and read chat image/);
     expect(testSql).toMatch(/participant can insert image-only message/);
     expect(testSql).toMatch(/foreign trip image_path rejected/);
@@ -804,6 +824,10 @@ describe('carpool chat image messages', () => {
     expect(testSql).toMatch(/anon denied chat image storage/);
     expect(testSql).toMatch(/booked rider can upload and read chat image/);
     expect(testSql).toMatch(/chat image objects have no update or delete policy/);
+    expect(testSql).toMatch(/chat image upload under hourly cap allowed/);
+    expect(testSql).toMatch(/chat image upload over hourly cap denied/);
+    expect(testSql).toMatch(/chat image upload denied when trip chat is closed/);
+    expect(testSql).toMatch(/chat image orphan list after grace or missing trip/);
     expect(testSql).toMatch(/20261215120000_carpool_chat_images\.sql/);
   });
 });

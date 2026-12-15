@@ -9,11 +9,17 @@
 -- creates storage. Hosted Supabase already has storage.buckets / objects.
 --
 -- Messages: text, image, or both. image_path must live under that trip's
--- folder. Reuses private.carpool_is_participant (owner or booked rider).
+-- folder. Reuses private.carpool_is_participant (owner or booked rider) and
+-- private.carpool_trip_chat_open (same rule as carpool_messages INSERT:
+-- status in open/full/in_progress).
 -- carpool_messages is already published for chat; adding a column is fine.
 -- Add nothing new to Realtime. No explicit BEGIN/COMMIT.
 -- Trigger functions get no EXECUTE grant (this file does not replace guards).
 -- Lock order, privacy offset, and coarse labels are untouched.
+--
+-- L1/L2: new CHECKs are enforced immediately. Live carpool_messages has 0 rows.
+-- L4: bucket file_size_limit 5 MB + allowed_mime_types are the server-side
+-- Storage checks; INSERT also requires metadata mimetype/contentType.
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
@@ -28,8 +34,47 @@ on conflict (id) do update
       file_size_limit = 5242880,
       allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp'];
 
--- Parse <trip_id>/<uuid>.<ext> and reuse the existing participant helper.
--- SECURITY DEFINER + search_path '' so storage RLS can call it as invoker.
+-- Same full path regex for INSERT and SELECT: <uuid>/<uuid>.jpg|jpeg|png|webp
+create or replace function private.carpool_chat_image_path_ok(p_name text)
+returns boolean
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select p_name is not null
+    and p_name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpe?g|png|webp)$';
+$$;
+
+-- Parse trip folder only after the shared regex matches.
+create or replace function private.carpool_chat_image_trip_id(p_name text)
+returns uuid
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  if not private.carpool_chat_image_path_ok(p_name) then
+    return null;
+  end if;
+  return pg_catalog.split_part(p_name, '/', 1)::uuid;
+end;
+$$;
+
+-- Per-user per-trip rolling-hour upload cap. Change the returned integer.
+create or replace function private.carpool_chat_image_upload_limit()
+returns int
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select 20;
+$$;
+
+comment on function private.carpool_chat_image_upload_limit() is
+  'Max carpool-chat-images objects per auth.uid() per trip folder per rolling hour. Change this constant.';
+
 create or replace function private.carpool_chat_storage_participant(p_name text)
 returns boolean
 language plpgsql
@@ -38,31 +83,70 @@ security definer
 set search_path = ''
 as $$
 declare
-  folder text;
   trip uuid;
 begin
-  if p_name is null then
+  trip := private.carpool_chat_image_trip_id(p_name);
+  if trip is null then
     return false;
   end if;
-  folder := pg_catalog.split_part(p_name, '/', 1);
-  if folder is null or folder = '' then
-    return false;
-  end if;
-  begin
-    trip := folder::uuid;
-  exception
-    when invalid_text_representation then
-      return false;
-  end;
   return private.carpool_is_participant(trip);
 end;
 $$;
 
 comment on function private.carpool_chat_storage_participant(text) is
-  'SECURITY DEFINER. True when auth.uid() is owner or booked rider of the trip folder in a carpool-chat-images object path.';
+  'SECURITY DEFINER. True when the object path matches uuid/uuid.ext and auth.uid() is owner or booked rider of that trip folder.';
 
+-- Same chat-open rule as carpool_messages INSERT, plus the hourly cap.
+create or replace function private.carpool_chat_storage_can_insert(p_name text)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  trip uuid;
+  uid uuid;
+  n int;
+  c_window constant interval := interval '1 hour';
+begin
+  trip := private.carpool_chat_image_trip_id(p_name);
+  if trip is null then
+    return false;
+  end if;
+  if not private.carpool_is_participant(trip) then
+    return false;
+  end if;
+  if not private.carpool_trip_chat_open(trip) then
+    return false;
+  end if;
+  uid := (select auth.uid());
+  if uid is null then
+    return false;
+  end if;
+  select count(*)::int into n
+    from storage.objects o
+   where o.bucket_id = 'carpool-chat-images'
+     and o.name like trip::text || '/%'
+     and o.created_at > pg_catalog.now() - c_window
+     and o.owner is not distinct from uid;
+  return n < private.carpool_chat_image_upload_limit();
+end;
+$$;
+
+comment on function private.carpool_chat_storage_can_insert(text) is
+  'SECURITY DEFINER. Participant + carpool_trip_chat_open + under private.carpool_chat_image_upload_limit() per user per trip per hour.';
+
+revoke all on function private.carpool_chat_image_path_ok(text) from public, anon;
+grant execute on function private.carpool_chat_image_path_ok(text) to authenticated;
+revoke all on function private.carpool_chat_image_trip_id(text) from public, anon;
+grant execute on function private.carpool_chat_image_trip_id(text) to authenticated;
+revoke all on function private.carpool_chat_image_upload_limit() from public, anon;
+grant execute on function private.carpool_chat_image_upload_limit() to authenticated;
 revoke all on function private.carpool_chat_storage_participant(text) from public, anon;
 grant execute on function private.carpool_chat_storage_participant(text) to authenticated;
+revoke all on function private.carpool_chat_storage_can_insert(text) from public, anon;
+grant execute on function private.carpool_chat_storage_can_insert(text) to authenticated;
 
 drop policy if exists "carpool_chat_images_select_participants" on storage.objects;
 create policy "carpool_chat_images_select_participants"
@@ -71,6 +155,7 @@ create policy "carpool_chat_images_select_participants"
   to authenticated
   using (
     bucket_id = 'carpool-chat-images'
+    and (select private.carpool_chat_image_path_ok(name))
     and (select private.carpool_chat_storage_participant(name))
   );
 
@@ -81,11 +166,16 @@ create policy "carpool_chat_images_insert_participants"
   to authenticated
   with check (
     bucket_id = 'carpool-chat-images'
-    and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpe?g|png|webp)$'
-    and (select private.carpool_chat_storage_participant(name))
+    and (select private.carpool_chat_image_path_ok(name))
+    and coalesce(metadata->>'mimetype', metadata->>'contentType')
+      in ('image/jpeg', 'image/png', 'image/webp')
+    and (select private.carpool_chat_storage_can_insert(name))
   );
 
 -- No UPDATE policy (nobody). No DELETE policy (none). Anon has no policy.
+-- Deleting storage.objects rows does not delete hosted files. Cleanup uses
+-- the Storage API + SUPABASE_SERVICE_ROLE_KEY via apps/server
+-- POST /internal/carpool-chat-images/cleanup (not pg_cron).
 
 alter table public.carpool_messages
   add column if not exists image_path text;
@@ -129,3 +219,60 @@ alter table public.carpool_messages
 
 grant insert (trip_id, sender_id, body, image_path)
   on table public.carpool_messages to authenticated;
+
+-- After image_path exists: list unreferenced objects (24h grace) and objects
+-- whose trip folder is gone. Does not delete files.
+create or replace function private.carpool_list_chat_image_orphans(p_grace interval)
+returns table (name text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select o.name
+    from storage.objects o
+   where o.bucket_id = 'carpool-chat-images'
+     and (
+       (
+         not exists (
+           select 1 from public.carpool_messages m
+            where m.image_path = o.name
+         )
+         and o.created_at < pg_catalog.now() - p_grace
+       )
+       or not exists (
+         select 1 from public.carpool_trips t
+          where t.id::text = pg_catalog.split_part(o.name, '/', 1)
+       )
+     );
+$$;
+
+comment on function private.carpool_list_chat_image_orphans(interval) is
+  'SECURITY DEFINER. Names of carpool-chat-images objects with no carpool_messages.image_path after p_grace, or whose trip folder is gone. Does not delete files.';
+
+revoke all on function private.carpool_list_chat_image_orphans(interval)
+  from public, anon, authenticated;
+
+create or replace function public.carpool_list_chat_image_orphans()
+returns table (name text)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if current_user not in ('service_role', 'postgres', 'supabase_admin') then
+    raise exception 'not allowed';
+  end if;
+  return query
+    select o.name
+      from private.carpool_list_chat_image_orphans(interval '24 hours') as o;
+end;
+$$;
+
+comment on function public.carpool_list_chat_image_orphans() is
+  'Service-role RPC. Lists orphan chat-image object names (24h grace, or trip deleted). apps/server deletes files via the Storage API.';
+
+revoke all on function public.carpool_list_chat_image_orphans()
+  from public, anon, authenticated;
+grant execute on function public.carpool_list_chat_image_orphans() to service_role;

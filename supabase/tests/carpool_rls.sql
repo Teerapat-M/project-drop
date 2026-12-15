@@ -194,6 +194,48 @@ begin
      ) then
     raise exception 'authenticated must EXECUTE private.carpool_chat_storage_participant';
   end if;
+  if not has_function_privilege(
+       'authenticated',
+       'private.carpool_chat_image_path_ok(text)',
+       'EXECUTE'
+     ) then
+    raise exception 'authenticated must EXECUTE private.carpool_chat_image_path_ok';
+  end if;
+  if not has_function_privilege(
+       'authenticated',
+       'private.carpool_chat_storage_can_insert(text)',
+       'EXECUTE'
+     ) then
+    raise exception 'authenticated must EXECUTE private.carpool_chat_storage_can_insert';
+  end if;
+  if not has_function_privilege(
+       'authenticated',
+       'private.carpool_chat_image_upload_limit()',
+       'EXECUTE'
+     ) then
+    raise exception 'authenticated must EXECUTE private.carpool_chat_image_upload_limit';
+  end if;
+  if has_function_privilege(
+       'authenticated',
+       'public.carpool_list_chat_image_orphans()',
+       'EXECUTE'
+     )
+     or has_function_privilege(
+       'authenticated',
+       'private.carpool_list_chat_image_orphans(interval)',
+       'EXECUTE'
+     )
+     or has_function_privilege(
+       'anon',
+       'public.carpool_list_chat_image_orphans()',
+       'EXECUTE'
+     ) then
+    raise exception 'authenticated/anon must not EXECUTE carpool_list_chat_image_orphans';
+  end if;
+  if not has_table_privilege('authenticated', 'storage.objects', 'UPDATE')
+     or not has_table_privilege('authenticated', 'storage.objects', 'DELETE') then
+    raise exception 'authenticated must have UPDATE/DELETE on storage.objects so RLS is the gate';
+  end if;
   if has_function_privilege('authenticated', 'private.carpool_is_participant(uuid, uuid)', 'EXECUTE') then
     raise exception 'authenticated must not EXECUTE two-arg private.carpool_is_participant';
   end if;
@@ -516,8 +558,20 @@ begin
   if not exists (
     select 1 from pg_constraint
      where conname = 'carpool_messages_image_path_trip'
+       and convalidated
   ) then
-    raise exception 'carpool_messages_image_path_trip missing';
+    raise exception 'carpool_messages_image_path_trip missing or NOT VALID';
+  end if;
+  if exists (
+    select 1 from pg_constraint
+     where conname in (
+       'carpool_messages_has_body_or_image',
+       'carpool_messages_body_len',
+       'carpool_messages_image_path_trip'
+     )
+       and not convalidated
+  ) then
+    raise exception 'chat image CHECKs must stay VALID (live table has 0 messages)';
   end if;
   select count(*) into n
     from pg_policy p
@@ -4134,8 +4188,11 @@ declare
   uid uuid;
   trip uuid;
   other uuid;
+  closed uuid;
   obj text;
   n int;
+  i int;
+  denied boolean := false;
 begin
   select id into uid from tests.ids where k = 'owner';
   insert into public.carpool_trips (
@@ -4164,9 +4221,22 @@ begin
   ) returning id into other;
   insert into tests.ids (k, id) values ('img_other_trip', other);
 
+  insert into public.carpool_trips (
+    owner_id, kind, vehicle_type, car_icon,
+    trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+    pickup_label, pickup_lat, pickup_lng,
+    dest_label, dest_lat, dest_lng, depart_at, status
+  ) values (
+    uid, 'private', 'sedan', 'sedan',
+    100, 50, 50, 8,
+    'เชียงใหม่', 18.7888, 98.985,
+    'ลำพูน', 18.574, 99.009, now() + interval '4 day', 'open'
+  ) returning id into closed;
+  insert into tests.ids (k, id) values ('img_closed_trip', closed);
+
   obj := trip::text || '/' || gen_random_uuid()::text || '.jpg';
-  insert into storage.objects (bucket_id, name)
-  values ('carpool-chat-images', obj);
+  insert into storage.objects (bucket_id, name, metadata)
+  values ('carpool-chat-images', obj, '{"mimetype":"image/jpeg"}'::jsonb);
   select count(*) into n
     from storage.objects
    where bucket_id = 'carpool-chat-images' and name = obj;
@@ -4214,33 +4284,70 @@ begin
       raise exception 'empty message: % %', sqlstate, sqlerrm;
   end;
 
+  update storage.objects
+     set metadata = '{"x":1}'::jsonb
+   where bucket_id = 'carpool-chat-images' and name = obj;
+  get diagnostics n = row_count;
+  if n <> 0 then
+    raise exception 'UPDATE storage.objects should be denied by RLS, row_count=%', n;
+  end if;
+  delete from storage.objects
+   where bucket_id = 'carpool-chat-images' and name = obj;
+  get diagnostics n = row_count;
+  if n <> 0 then
+    raise exception 'DELETE storage.objects should be denied by RLS, row_count=%', n;
+  end if;
+
+  for i in 1..20 loop
+    insert into storage.objects (bucket_id, name, metadata)
+    values (
+      'carpool-chat-images',
+      other::text || '/' || gen_random_uuid()::text || '.jpg',
+      '{"mimetype":"image/jpeg"}'::jsonb
+    );
+  end loop;
   begin
-    update storage.objects
-       set metadata = '{"x":1}'::jsonb
-     where bucket_id = 'carpool-chat-images' and name = obj;
-    if found then
-      raise exception 'UPDATE storage.objects should be denied';
-    end if;
+    insert into storage.objects (bucket_id, name, metadata)
+    values (
+      'carpool-chat-images',
+      other::text || '/' || gen_random_uuid()::text || '.jpg',
+      '{"mimetype":"image/jpeg"}'::jsonb
+    );
   exception
-    when insufficient_privilege then
-      null;
+    when others then
+      denied := true;
   end;
+  if not denied then
+    raise exception '21st upload in the same trip hour should be denied';
+  end if;
+
+  update public.carpool_trips
+     set status = 'cancelled'
+   where id = closed;
+  denied := false;
   begin
-    delete from storage.objects
-     where bucket_id = 'carpool-chat-images' and name = obj;
-    if found then
-      raise exception 'DELETE storage.objects should be denied';
-    end if;
+    insert into storage.objects (bucket_id, name, metadata)
+    values (
+      'carpool-chat-images',
+      closed::text || '/' || gen_random_uuid()::text || '.jpg',
+      '{"mimetype":"image/jpeg"}'::jsonb
+    );
   exception
-    when insufficient_privilege then
-      null;
+    when others then
+      denied := true;
   end;
+  if not denied then
+    raise exception 'upload on cancelled trip should be denied';
+  end if;
 
   perform tests.ok('participant can upload and read chat image');
   perform tests.ok('participant can insert image-only message');
   perform tests.ok('foreign trip image_path rejected');
   perform tests.ok('empty message without image rejected');
   perform tests.ok('chat image objects have no update or delete policy');
+  perform tests.ok('chat image upload under hourly cap allowed');
+  perform tests.ok('chat image upload over hourly cap denied');
+  perform tests.ok('chat image upload denied when trip chat is closed');
 end $$;
 commit;
 
@@ -4271,8 +4378,8 @@ begin
     raise exception 'booked rider SELECT chat images: %', n;
   end if;
   obj := trip::text || '/' || gen_random_uuid()::text || '.png';
-  insert into storage.objects (bucket_id, name)
-  values ('carpool-chat-images', obj);
+  insert into storage.objects (bucket_id, name, metadata)
+  values ('carpool-chat-images', obj, '{"mimetype":"image/png"}'::jsonb);
   insert into public.carpool_messages (trip_id, sender_id, body, image_path)
   values (trip, uid, 'ดูรูป', obj);
   perform tests.ok('booked rider can upload and read chat image');
@@ -4307,8 +4414,8 @@ begin
   end if;
   obj := trip::text || '/' || gen_random_uuid()::text || '.jpg';
   begin
-    insert into storage.objects (bucket_id, name)
-    values ('carpool-chat-images', obj);
+    insert into storage.objects (bucket_id, name, metadata)
+    values ('carpool-chat-images', obj, '{"mimetype":"image/jpeg"}'::jsonb);
   exception
     when others then
       denied := true;
@@ -4385,10 +4492,63 @@ end $$;
 
 do $$
 declare
+  trip uuid;
+  uid uuid;
+  obj text;
+  ghost text;
+  names text[];
+  denied boolean := false;
+begin
+  select id into trip from tests.ids where k = 'img_trip';
+  select id into uid from tests.ids where k = 'owner';
+  ghost := gen_random_uuid()::text || '/' || gen_random_uuid()::text || '.jpg';
+  insert into storage.objects (bucket_id, name, owner, metadata)
+  values (
+    'carpool-chat-images', ghost, uid, '{"mimetype":"image/jpeg"}'::jsonb
+  );
+  obj := trip::text || '/' || gen_random_uuid()::text || '.jpg';
+  insert into storage.objects (bucket_id, name, owner, metadata, created_at)
+  values (
+    'carpool-chat-images', obj, uid, '{"mimetype":"image/jpeg"}'::jsonb,
+    now() - interval '25 hours'
+  );
+  select array_agg(o.name order by o.name)
+    into names
+    from public.carpool_list_chat_image_orphans() o;
+  if names is null or not (ghost = any (names)) then
+    raise exception 'missing-trip object should be listed as orphan: %', names;
+  end if;
+  if not (obj = any (names)) then
+    raise exception 'unreferenced object older than 24h should be listed: %', names;
+  end if;
+  if exists (
+    select 1 from public.carpool_messages m
+     where m.image_path = any (names)
+  ) then
+    raise exception 'referenced image_path must not be listed as orphan';
+  end if;
+  perform tests.ok('chat image orphan list after grace or missing trip');
+
+  begin
+    execute 'set local role authenticated';
+    execute 'select * from public.carpool_list_chat_image_orphans()';
+  exception
+    when others then
+      denied := true;
+  end;
+  execute 'reset role';
+  if not denied then
+    raise exception 'authenticated must not list chat image orphans';
+  end if;
+  perform tests.ok('authenticated cannot list chat image orphans');
+end $$;
+
+do $$
+declare
   n int;
 begin
   select count(*) into n from tests.passed;
-  if n < 110 then
+  if n < 115 then
     raise exception 'too few behavioral RLS cases: %', n;
   end if;
   raise notice 'carpool behavioral RLS cases passed: %', n;

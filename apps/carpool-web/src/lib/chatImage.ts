@@ -1,3 +1,6 @@
+import { useCallback, useEffect, useState } from 'react';
+import { getSupabase } from '../supabase';
+
 export const CHAT_IMAGE_BUCKET = 'carpool-chat-images';
 export const CHAT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const CHAT_IMAGE_MAX_EDGE = 1600;
@@ -7,6 +10,17 @@ export const CHAT_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'] as con
 export const CHAT_IMAGE_ERR_TYPE = 'รองรับเฉพาะไฟล์ JPEG, PNG และ WebP';
 export const CHAT_IMAGE_ERR_SIZE = 'ไฟล์ต้องไม่เกิน 5 MB';
 export const CHAT_IMAGE_ERR_UPLOAD = 'อัปโหลดรูปไม่สำเร็จ';
+export const CHAT_IMAGE_ERR_SEND = 'ส่งข้อความไม่สำเร็จ';
+export const CHAT_IMAGE_ERR_SIGN = 'โหลดรูปไม่สำเร็จ';
+export const CHAT_IMAGE_ERR_RETRY = 'ลองใหม่';
+
+const THAI_CHAT_IMAGE_ERRORS = new Set([
+  CHAT_IMAGE_ERR_TYPE,
+  CHAT_IMAGE_ERR_SIZE,
+  CHAT_IMAGE_ERR_UPLOAD,
+  CHAT_IMAGE_ERR_SEND,
+  CHAT_IMAGE_ERR_SIGN,
+]);
 
 export type ChatImageMime = (typeof CHAT_IMAGE_MIMES)[number];
 export type ChatImageExt = 'jpg' | 'png' | 'webp';
@@ -100,7 +114,7 @@ export async function resizeChatImage(
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('canvas');
+    if (!ctx) throw new Error(CHAT_IMAGE_ERR_UPLOAD);
     ctx.drawImage(bitmap, 0, 0, width, height);
     const want: ChatImageMime = isChatImageMime(mime) ? mime : 'image/jpeg';
     let blob: Blob;
@@ -161,7 +175,9 @@ export async function uploadChatImage(
   return path;
 }
 
-export function isDirectImageSrc(path: string): boolean {
+/** Direct blob/data/app-asset srcs are demo-only. Live always signs storage paths. */
+export function isDirectImageSrc(path: string, demo = false): boolean {
+  if (!demo) return false;
   return path.startsWith('blob:') || path.startsWith('data:') || path.startsWith('/');
 }
 
@@ -169,15 +185,93 @@ export function signedUrlRefreshMs(ttlSec = CHAT_IMAGE_SIGNED_TTL_SEC): number {
   return Math.floor(ttlSec * 1000 * 0.75);
 }
 
+export function thaiChatImageError(err: unknown): string {
+  if (err instanceof Error && THAI_CHAT_IMAGE_ERRORS.has(err.message)) return err.message;
+  return CHAT_IMAGE_ERR_UPLOAD;
+}
+
 export async function createChatImageSignedUrl(
   client: ChatUploadClient,
   path: string,
   ttlSec = CHAT_IMAGE_SIGNED_TTL_SEC,
 ): Promise<string | null> {
-  if (isDirectImageSrc(path)) return path;
   const { data, error } = await client.storage
     .from(CHAT_IMAGE_BUCKET)
     .createSignedUrl(path, ttlSec);
   if (error || !data?.signedUrl) return null;
   return data.signedUrl;
+}
+
+type CacheEntry = { url: string; at: number };
+const signedUrlCache = new Map<string, CacheEntry>();
+const signedUrlInflight = new Map<string, Promise<string | null>>();
+
+export function resetChatImageUrlCache(): void {
+  signedUrlCache.clear();
+  signedUrlInflight.clear();
+}
+
+export async function signChatImageWithCache(
+  client: ChatUploadClient,
+  path: string,
+  opts: { force?: boolean; now?: number } = {},
+): Promise<string | null> {
+  const now = opts.now ?? Date.now();
+  const hit = signedUrlCache.get(path);
+  if (!opts.force && hit && now - hit.at < signedUrlRefreshMs()) return hit.url;
+  let pending = signedUrlInflight.get(path);
+  if (!pending) {
+    pending = createChatImageSignedUrl(client, path).then((url) => {
+      signedUrlInflight.delete(path);
+      if (url) signedUrlCache.set(path, { url, at: Date.now() });
+      else signedUrlCache.delete(path);
+      return url;
+    });
+    signedUrlInflight.set(path, pending);
+  }
+  return pending;
+}
+
+export function useChatImageUrl(
+  path: string,
+  demo: boolean,
+): { src: string | null; failed: boolean; retry: () => void } {
+  const [src, setSrc] = useState<string | null>(() =>
+    isDirectImageSrc(path, demo) ? path : null,
+  );
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(
+    async (force: boolean) => {
+      if (isDirectImageSrc(path, demo)) {
+        setSrc(path);
+        setFailed(false);
+        return;
+      }
+      const supabase = getSupabase();
+      if (!supabase) {
+        setSrc(null);
+        setFailed(true);
+        return;
+      }
+      const url = await signChatImageWithCache(supabase, path, { force });
+      if (url) {
+        setSrc(url);
+        setFailed(false);
+      } else {
+        setSrc(null);
+        setFailed(true);
+      }
+    },
+    [path, demo],
+  );
+
+  useEffect(() => {
+    void load(false);
+    if (isDirectImageSrc(path, demo)) return;
+    const id = window.setInterval(() => void load(false), signedUrlRefreshMs());
+    return () => window.clearInterval(id);
+  }, [load, path, demo]);
+
+  return { src, failed, retry: () => void load(true) };
 }

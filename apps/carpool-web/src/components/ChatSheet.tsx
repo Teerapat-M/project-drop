@@ -3,14 +3,15 @@ import { Link } from 'react-router-dom';
 import { demoMessagesFor, demoPreview } from '../fixtures';
 import { carPhotoSrc } from '../lib/carIcons';
 import {
+  CHAT_IMAGE_ERR_RETRY,
+  CHAT_IMAGE_ERR_SEND,
+  CHAT_IMAGE_ERR_SIGN,
   CHAT_IMAGE_ERR_TYPE,
   CHAT_IMAGE_ERR_UPLOAD,
-  CHAT_IMAGE_SIGNED_TTL_SEC,
-  createChatImageSignedUrl,
-  isDirectImageSrc,
   resizeChatImage,
-  signedUrlRefreshMs,
+  thaiChatImageError,
   uploadChatImage,
+  useChatImageUrl,
   validateChatImage,
 } from '../lib/chatImage';
 import { formatDepart } from '../lib/format';
@@ -50,34 +51,26 @@ function toChatMessage(row: MessageRow, uid: string | undefined): ChatMessage {
 function ChatSignedImage({
   path,
   alt,
+  demo,
   onOpen,
 }: {
   path: string;
   alt: string;
+  demo: boolean;
   onOpen: (src: string) => void;
 }) {
-  const [src, setSrc] = useState<string | null>(isDirectImageSrc(path) ? path : null);
+  const { src, failed, retry } = useChatImageUrl(path, demo);
 
-  useEffect(() => {
-    if (isDirectImageSrc(path)) {
-      setSrc(path);
-      return;
-    }
-    const supabase = getSupabase();
-    if (!supabase) return;
-    let cancelled = false;
-    const sign = async () => {
-      const url = await createChatImageSignedUrl(supabase, path);
-      if (!cancelled && url) setSrc(url);
-    };
-    void sign();
-    const id = window.setInterval(sign, signedUrlRefreshMs(CHAT_IMAGE_SIGNED_TTL_SEC));
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [path]);
-
+  if (failed) {
+    return (
+      <div className="chat-img-failed" data-testid="chat-img-failed">
+        <p>{CHAT_IMAGE_ERR_SIGN}</p>
+        <button className="nav-link tap-target" type="button" onClick={retry}>
+          {CHAT_IMAGE_ERR_RETRY}
+        </button>
+      </div>
+    );
+  }
   if (!src) return null;
   return (
     <button
@@ -159,6 +152,15 @@ export function ChatSheet({ open, tripId, onClose, onMinimize }: Props) {
       if (pendingUrl) URL.revokeObjectURL(pendingUrl);
     };
   }, [pendingUrl]);
+
+  useEffect(() => {
+    if (!lightboxSrc) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxSrc(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxSrc]);
 
   if (!open) return null;
 
@@ -252,14 +254,13 @@ export function ChatSheet({ open, tripId, onClose, onMinimize }: Props) {
         body: text || null,
         image_path: imagePath,
       });
-      if (error) setSendError('ส่งข้อความไม่สำเร็จ');
+      if (error) setSendError(CHAT_IMAGE_ERR_SEND);
       else {
         setBody('');
         clearPending();
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : CHAT_IMAGE_ERR_UPLOAD;
-      setSendError(msg || CHAT_IMAGE_ERR_UPLOAD);
+      setSendError(thaiChatImageError(err));
     }
     setBusy(false);
     setUploadPct(null);
@@ -316,6 +317,7 @@ export function ChatSheet({ open, tripId, onClose, onMinimize }: Props) {
                 <ChatSignedImage
                   path={m.image_path}
                   alt={m.body?.trim() ? m.body : 'รูปในแชท'}
+                  demo={demo}
                   onOpen={setLightboxSrc}
                 />
               ) : null}
@@ -403,9 +405,6 @@ export function ChatSheet({ open, tripId, onClose, onMinimize }: Props) {
           aria-modal="true"
           aria-label="รูปเต็ม"
           onClick={() => setLightboxSrc(null)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setLightboxSrc(null);
-          }}
         >
           <button className="chat-lightbox-close nav-link tap-target" type="button">
             ปิด
