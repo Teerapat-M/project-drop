@@ -28,7 +28,10 @@ describe('mobile-first layout', () => {
     expect(nav).toHaveTextContent('สร้าง');
     expect(nav).toHaveTextContent('ทริปของคุณ');
     expect(nav).toHaveTextContent('ประวัติ');
+    expect(nav).toHaveTextContent('ฟีเจอร์');
     expect(nav).toHaveTextContent('บัญชี');
+    expect(screen.getByTestId('nav-features-mobile')).toHaveAttribute('href', '/features');
+    expect(screen.getByTestId('nav-features-mobile')).toHaveClass('tap-target');
     expect(screen.queryByTestId('geo-credit')).toBeNull();
     const taps = document.querySelectorAll('.tap-target');
     expect(taps.length).toBeGreaterThan(2);
@@ -42,6 +45,7 @@ describe('mobile-first layout', () => {
     renderLayout();
     expect(screen.getByTestId('app-shell')).toHaveAttribute('data-layout', 'desktop');
     expect(screen.getByTestId('desktop-nav')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-features')).toHaveAttribute('href', '/features');
   });
 
   it('keeps 44px tap targets on seat buttons and chat bubble CSS', () => {
