@@ -13,6 +13,8 @@ export const CHAT_IMAGE_ERR_UPLOAD = 'อัปโหลดรูปไม่ส
 export const CHAT_IMAGE_ERR_SEND = 'ส่งข้อความไม่สำเร็จ';
 export const CHAT_IMAGE_ERR_SIGN = 'โหลดรูปไม่สำเร็จ';
 export const CHAT_IMAGE_ERR_RETRY = 'ลองใหม่';
+export const CHAT_IMAGE_ERR_CAP = 'ส่งรูปครบจำนวนที่กำหนดแล้ว ลองใหม่ภายหลัง';
+export const CHAT_IMAGE_ERR_CLOSED = 'ทริปนี้ปิดแชทแล้ว ส่งรูปไม่ได้';
 
 const THAI_CHAT_IMAGE_ERRORS = new Set([
   CHAT_IMAGE_ERR_TYPE,
@@ -20,6 +22,8 @@ const THAI_CHAT_IMAGE_ERRORS = new Set([
   CHAT_IMAGE_ERR_UPLOAD,
   CHAT_IMAGE_ERR_SEND,
   CHAT_IMAGE_ERR_SIGN,
+  CHAT_IMAGE_ERR_CAP,
+  CHAT_IMAGE_ERR_CLOSED,
 ]);
 
 export type ChatImageMime = (typeof CHAT_IMAGE_MIMES)[number];
@@ -170,7 +174,7 @@ export async function uploadChatImage(
     contentType: args.contentType,
     upsert: false,
   });
-  if (error) throw new Error(CHAT_IMAGE_ERR_UPLOAD);
+  if (error) throw new Error(thaiChatImageError(error));
   args.onProgress?.(100);
   return path;
 }
@@ -185,8 +189,21 @@ export function signedUrlRefreshMs(ttlSec = CHAT_IMAGE_SIGNED_TTL_SEC): number {
   return Math.floor(ttlSec * 1000 * 0.75);
 }
 
+function errText(err: unknown): string {
+  if (typeof err === 'string') return err;
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === 'object' && 'message' in err) {
+    const message = (err as { message: unknown }).message;
+    return typeof message === 'string' ? message : '';
+  }
+  return '';
+}
+
 export function thaiChatImageError(err: unknown): string {
-  if (err instanceof Error && THAI_CHAT_IMAGE_ERRORS.has(err.message)) return err.message;
+  const raw = errText(err);
+  if (THAI_CHAT_IMAGE_ERRORS.has(raw)) return raw;
+  if (/carpool_chat_image_cap/.test(raw)) return CHAT_IMAGE_ERR_CAP;
+  if (/carpool_chat_closed/.test(raw)) return CHAT_IMAGE_ERR_CLOSED;
   return CHAT_IMAGE_ERR_UPLOAD;
 }
 
@@ -219,14 +236,21 @@ export async function signChatImageWithCache(
   const now = opts.now ?? Date.now();
   const hit = signedUrlCache.get(path);
   if (!opts.force && hit && now - hit.at < signedUrlRefreshMs()) return hit.url;
-  let pending = signedUrlInflight.get(path);
+  let pending = opts.force ? undefined : signedUrlInflight.get(path);
   if (!pending) {
-    pending = createChatImageSignedUrl(client, path).then((url) => {
-      signedUrlInflight.delete(path);
-      if (url) signedUrlCache.set(path, { url, at: Date.now() });
-      else signedUrlCache.delete(path);
-      return url;
-    });
+    pending = createChatImageSignedUrl(client, path).then(
+      (url) => {
+        signedUrlInflight.delete(path);
+        if (url) signedUrlCache.set(path, { url, at: Date.now() });
+        else signedUrlCache.delete(path);
+        return url;
+      },
+      (err: unknown) => {
+        signedUrlInflight.delete(path);
+        signedUrlCache.delete(path);
+        throw err;
+      },
+    );
     signedUrlInflight.set(path, pending);
   }
   return pending;

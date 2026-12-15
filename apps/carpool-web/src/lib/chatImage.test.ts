@@ -2,6 +2,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CHAT_IMAGE_BUCKET,
+  CHAT_IMAGE_ERR_CAP,
+  CHAT_IMAGE_ERR_CLOSED,
   CHAT_IMAGE_ERR_SIZE,
   CHAT_IMAGE_ERR_TYPE,
   CHAT_IMAGE_ERR_UPLOAD,
@@ -107,6 +109,14 @@ describe('fitLongEdge / ext', () => {
     );
     expect(thaiChatImageError(new Error(CHAT_IMAGE_ERR_SIZE))).toBe(CHAT_IMAGE_ERR_SIZE);
     expect(thaiChatImageError('boom')).toBe(CHAT_IMAGE_ERR_UPLOAD);
+  });
+
+  it('maps cap and closed-trip DB raises to specific Thai', () => {
+    expect(thaiChatImageError(new Error('carpool_chat_image_cap'))).toBe(CHAT_IMAGE_ERR_CAP);
+    expect(thaiChatImageError({ message: 'P0001: carpool_chat_closed' })).toBe(
+      CHAT_IMAGE_ERR_CLOSED,
+    );
+    expect(thaiChatImageError(CHAT_IMAGE_ERR_CAP)).toBe(CHAT_IMAGE_ERR_CAP);
   });
 
   it('builds <trip_id>/<uuid>.ext lowercase', () => {
@@ -230,6 +240,46 @@ describe('uploadChatImage / signed URLs', () => {
     ).rejects.toThrow(CHAT_IMAGE_ERR_UPLOAD);
   });
 
+  it('maps storage cap and closed-trip errors to specific Thai', async () => {
+    const cap: ChatUploadClient = {
+      storage: {
+        from: () => ({
+          upload: vi.fn().mockResolvedValue({
+            error: { message: 'new row violates policy: carpool_chat_image_cap' },
+          }),
+          createSignedUrl: vi.fn(),
+        }),
+      },
+    };
+    await expect(
+      uploadChatImage(cap, {
+        tripId: '11111111-1111-1111-1111-111111111111',
+        blob: new Blob([new Uint8Array(1)]),
+        contentType: 'image/jpeg',
+        ext: 'jpg',
+      }),
+    ).rejects.toThrow(CHAT_IMAGE_ERR_CAP);
+
+    const closed: ChatUploadClient = {
+      storage: {
+        from: () => ({
+          upload: vi.fn().mockResolvedValue({
+            error: { message: 'carpool_chat_closed' },
+          }),
+          createSignedUrl: vi.fn(),
+        }),
+      },
+    };
+    await expect(
+      uploadChatImage(closed, {
+        tripId: '11111111-1111-1111-1111-111111111111',
+        blob: new Blob([new Uint8Array(1)]),
+        contentType: 'image/jpeg',
+        ext: 'jpg',
+      }),
+    ).rejects.toThrow(CHAT_IMAGE_ERR_CLOSED);
+  });
+
   it('createSignedUrl uses the private bucket and a short TTL', async () => {
     const createSignedUrl = vi.fn().mockResolvedValue({
       data: { signedUrl: 'https://example.supabase.co/sign/x?token=1' },
@@ -302,6 +352,27 @@ describe('uploadChatImage / signed URLs', () => {
     const demo = renderHook(() => useChatImageUrl('/assets/x.png', true));
     expect(demo.result.current.src).toBe('/assets/x.png');
     expect(demo.result.current.failed).toBe(false);
+  });
+
+  it('clears the inflight cache when createSignedUrl throws so retry signs again', async () => {
+    resetChatImageUrlCache();
+    const createSignedUrl = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({
+        data: { signedUrl: 'https://example.supabase.co/sign/after-throw' },
+        error: null,
+      });
+    const client: ChatUploadClient = {
+      storage: { from: () => ({ upload: vi.fn(), createSignedUrl }) },
+    };
+    const path =
+      '11111111-1111-1111-1111-111111111111/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jpg';
+    await expect(signChatImageWithCache(client, path)).rejects.toThrow('network');
+    expect(await signChatImageWithCache(client, path)).toBe(
+      'https://example.supabase.co/sign/after-throw',
+    );
+    expect(createSignedUrl).toHaveBeenCalledTimes(2);
   });
 
   it('returns null when signing fails (never a public URL)', async () => {

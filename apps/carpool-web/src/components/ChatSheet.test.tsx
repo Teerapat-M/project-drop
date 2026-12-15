@@ -6,10 +6,27 @@ import {
   CHAT_IMAGE_ERR_SIZE,
   CHAT_IMAGE_ERR_TYPE,
   CHAT_IMAGE_MAX_BYTES,
+  resetChatImageUrlCache,
 } from '../lib/chatImage';
 import { bindChat, unbindChat } from '../lib/chatEvents';
 import { mockMatchMedia } from '../test/matchMedia';
+import { ChatLightbox } from './ChatSheet';
 import { Layout } from './Layout';
+
+const getSupabase = vi.hoisted(() =>
+  vi.fn((): {
+    storage: {
+      from: (bucket: string) => {
+        upload: ReturnType<typeof vi.fn>;
+        createSignedUrl: ReturnType<typeof vi.fn>;
+      };
+    };
+  } | null => null),
+);
+vi.mock('../supabase', () => ({
+  getSupabase,
+  isSupabaseConfigured: () => false,
+}));
 
 function jpegFile(name = 'pic.jpg'): File {
   const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1, 2, 3, 4, 5, 6, 7]);
@@ -22,6 +39,11 @@ function changeFiles(input: HTMLElement, files: File[]) {
 }
 
 describe('chat bubble and sheet', () => {
+  afterEach(() => {
+    getSupabase.mockReturnValue(null);
+    resetChatImageUrlCache();
+  });
+
   it('shows a 44px bubble then the full-screen sheet', () => {
     mockMatchMedia(390);
     render(
@@ -97,6 +119,42 @@ describe('chat bubble and sheet', () => {
     expect(screen.getByRole('dialog', { name: 'รูปเต็ม' })).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('chat-lightbox'));
     expect(screen.queryByTestId('chat-lightbox')).toBeNull();
+  });
+
+  it('signs a fresh URL when the lightbox opens and retries onError once', async () => {
+    resetChatImageUrlCache();
+    const createSignedUrl = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: { signedUrl: 'https://example.supabase.co/sign/open' },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { signedUrl: 'https://example.supabase.co/sign/retry' },
+        error: null,
+      })
+      .mockResolvedValue({
+        data: { signedUrl: 'https://example.supabase.co/sign/third' },
+        error: null,
+      });
+    getSupabase.mockReturnValue({
+      storage: { from: () => ({ upload: vi.fn(), createSignedUrl }) },
+    });
+    const path =
+      '11111111-1111-1111-1111-111111111111/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jpg';
+    render(<ChatLightbox path={path} demo={false} onClose={() => undefined} />);
+    const img = await screen.findByTestId('chat-lightbox-img');
+    expect(img).toHaveAttribute('src', 'https://example.supabase.co/sign/open');
+    expect(createSignedUrl).toHaveBeenCalledTimes(1);
+    fireEvent.error(img);
+    await waitFor(() => {
+      expect(screen.getByTestId('chat-lightbox-img')).toHaveAttribute(
+        'src',
+        'https://example.supabase.co/sign/retry',
+      );
+    });
+    fireEvent.error(screen.getByTestId('chat-lightbox-img'));
+    expect(createSignedUrl).toHaveBeenCalledTimes(2);
   });
 
   it('closes the lightbox on Escape', () => {

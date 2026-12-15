@@ -8,7 +8,9 @@ import {
   CHAT_IMAGE_ERR_SIGN,
   CHAT_IMAGE_ERR_TYPE,
   CHAT_IMAGE_ERR_UPLOAD,
+  isDirectImageSrc,
   resizeChatImage,
+  signChatImageWithCache,
   thaiChatImageError,
   uploadChatImage,
   useChatImageUrl,
@@ -57,7 +59,7 @@ function ChatSignedImage({
   path: string;
   alt: string;
   demo: boolean;
-  onOpen: (src: string) => void;
+  onOpen: (path: string) => void;
 }) {
   const { src, failed, retry } = useChatImageUrl(path, demo);
 
@@ -78,10 +80,77 @@ function ChatSignedImage({
       className="chat-msg-thumb-btn"
       data-testid="chat-msg-thumb"
       aria-label="ดูรูปเต็ม"
-      onClick={() => onOpen(src)}
+      onClick={() => onOpen(path)}
     >
       <img src={src} alt={alt} className="chat-msg-thumb" />
     </button>
+  );
+}
+
+export function ChatLightbox({
+  path,
+  demo,
+  onClose,
+}: {
+  path: string;
+  demo: boolean;
+  onClose: () => void;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  const retried = useRef(false);
+
+  useEffect(() => {
+    retried.current = false;
+    if (isDirectImageSrc(path, demo)) {
+      setSrc(path);
+      return;
+    }
+    let cancelled = false;
+    const supabase = getSupabase();
+    if (!supabase) {
+      setSrc(null);
+      return;
+    }
+    void signChatImageWithCache(supabase, path, { force: true }).then((url) => {
+      if (!cancelled) setSrc(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [path, demo]);
+
+  const onError = () => {
+    if (retried.current || isDirectImageSrc(path, demo)) return;
+    retried.current = true;
+    const supabase = getSupabase();
+    if (!supabase) return;
+    void signChatImageWithCache(supabase, path, { force: true }).then((url) => {
+      setSrc(url);
+    });
+  };
+
+  return (
+    <div
+      className="chat-lightbox"
+      data-testid="chat-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label="รูปเต็ม"
+      onClick={onClose}
+    >
+      <button className="chat-lightbox-close nav-link tap-target" type="button">
+        ปิด
+      </button>
+      {src ? (
+        <img
+          src={src}
+          alt="รูปเต็ม"
+          data-testid="chat-lightbox-img"
+          onError={onError}
+          onClick={(e) => e.stopPropagation()}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -95,7 +164,7 @@ export function ChatSheet({ open, tripId, onClose, onMinimize }: Props) {
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingUrl, setPendingUrl] = useState<string | null>(null);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
-  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [lightboxPath, setLightboxPath] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const preview = demo ? (tripId ? demoPreview(tripId) : null) : livePreview;
 
@@ -154,13 +223,13 @@ export function ChatSheet({ open, tripId, onClose, onMinimize }: Props) {
   }, [pendingUrl]);
 
   useEffect(() => {
-    if (!lightboxSrc) return;
+    if (!lightboxPath) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxSrc(null);
+      if (e.key === 'Escape') setLightboxPath(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lightboxSrc]);
+  }, [lightboxPath]);
 
   if (!open) return null;
 
@@ -318,7 +387,7 @@ export function ChatSheet({ open, tripId, onClose, onMinimize }: Props) {
                   path={m.image_path}
                   alt={m.body?.trim() ? m.body : 'รูปในแชท'}
                   demo={demo}
-                  onOpen={setLightboxSrc}
+                  onOpen={setLightboxPath}
                 />
               ) : null}
               {m.body?.trim() ? <p style={{ margin: '4px 0 0' }}>{m.body}</p> : null}
@@ -397,24 +466,8 @@ export function ChatSheet({ open, tripId, onClose, onMinimize }: Props) {
           {sendError}
         </p>
       ) : null}
-      {lightboxSrc ? (
-        <div
-          className="chat-lightbox"
-          data-testid="chat-lightbox"
-          role="dialog"
-          aria-modal="true"
-          aria-label="รูปเต็ม"
-          onClick={() => setLightboxSrc(null)}
-        >
-          <button className="chat-lightbox-close nav-link tap-target" type="button">
-            ปิด
-          </button>
-          <img
-            src={lightboxSrc}
-            alt=""
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+      {lightboxPath ? (
+        <ChatLightbox path={lightboxPath} demo={demo} onClose={() => setLightboxPath(null)} />
       ) : null}
     </div>
   );
