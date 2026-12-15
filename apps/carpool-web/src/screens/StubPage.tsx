@@ -18,7 +18,6 @@ const COPY: Record<string, { title: string; body: string; href?: string; cta?: s
   },
   parcels: { title: 'ฝากส่งของ', body: 'พัสดุไปกับทริป (กำลังพัฒนา)' },
   donate: { title: 'สนับสนุนแอป', body: 'บริจาค (กำลังพัฒนา)' },
-  features: { title: 'ฟีเจอร์และไอเดีย', body: 'กระดานไอเดีย (กำลังพัฒนา)' },
 };
 
 export function StubPage({ name }: { name: keyof typeof COPY }) {

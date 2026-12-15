@@ -33,4 +33,12 @@ describe('App routes', () => {
     expect(screen.getByRole('heading', { name: 'หน้าแรก' })).toBeInTheDocument();
     expect(screen.queryByTestId('not-found')).toBeNull();
   });
+
+  it('renders the features page, not the stub', () => {
+    renderApp('/features');
+    expect(screen.getByTestId('shipped-features')).toBeInTheDocument();
+    expect(screen.getByTestId('ideas-section')).toBeInTheDocument();
+    expect(screen.getByTestId('fare-formula')).toBeInTheDocument();
+    expect(screen.queryByTestId('stub')).toBeNull();
+  });
 });

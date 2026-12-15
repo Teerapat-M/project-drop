@@ -319,6 +319,46 @@ a {
   background: #ddd;
 }
 
+.badge.done {
+  background: #d8f3e4;
+  color: var(--drop-success);
+}
+
+.badge.idea {
+  background: #fff3bf;
+  color: #6b4f00;
+}
+
+.badge.progress {
+  background: #e4edff;
+  color: #1e40af;
+}
+
+.section-title {
+  margin: 24px 0 8px;
+  font-size: 16px;
+}
+
+.feature-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.feature-title {
+  margin: 0;
+  font-size: 15px;
+}
+
+.feature-bullets {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+
 .ad-slot {
   background: #d9d9d9;
   color: #666;
