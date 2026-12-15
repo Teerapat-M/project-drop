@@ -1,13 +1,14 @@
 import type { FareResult } from '@drop/carpool-core';
-import { thb } from '../lib/format';
+import { sampleMark, thb } from '../lib/format';
 
 type Props = {
   result: FareResult;
   labels?: Record<string, string>;
   kind: 'taxi' | 'private';
+  sample?: boolean;
 };
 
-export function FareSummary({ result, labels = {}, kind }: Props) {
+export function FareSummary({ result, labels = {}, kind, sample = false }: Props) {
   const title = kind === 'taxi' ? 'แบ่งค่าแท็กซี่' : 'แบ่งค่าใช้จ่าย';
   return (
     <section data-testid="fare-summary" className="stack">
@@ -57,9 +58,9 @@ export function FareSummary({ result, labels = {}, kind }: Props) {
             </article>
           );
         })}
-      <p>
+      <p data-testid="fare-total">
         <strong>รวม {thb(result.totalThb)} ฿</strong>
-        <span className="muted"> · ตัวอย่าง</span>
+        {sample ? <span className="muted">{sampleMark(true)}</span> : null}
       </p>
     </section>
   );

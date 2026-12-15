@@ -63,9 +63,13 @@ export function estimateViewerFare(input: {
     seats,
   });
   const viewer = result.persons.find((p) => p.id === VIEWER_ID);
-  const payerCount = result.persons.filter((p) => p.amountThb > 0 || p.ownerDriverCostSharing).length;
+  const payers = result.persons.filter((p) => p.amountThb > 0 || p.ownerDriverCostSharing);
+  const payerCount = payers.length;
+  // Remainder satang go to earlier ids; show the highest equal share so
+  // 560 ÷ 3 reads 186.67 (not the leftover 186.66 on the last id).
+  const shareThb = payers.length ? Math.max(...payers.map((p) => p.breakdown.shareThb)) : 0;
   return {
-    amountThb: viewer?.amountThb ?? 0,
+    amountThb: shareThb + (viewer?.breakdown.detourThb ?? 0),
     payerCount,
     totalThb: result.totalThb,
   };

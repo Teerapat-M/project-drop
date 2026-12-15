@@ -1,6 +1,11 @@
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createMapProvider } from './createMapProvider';
 import { FallbackMapProvider, type MapProvider } from './MapProvider';
+import {
+  installMapsAuthFailureHook,
+  isMapsAuthFailed,
+  subscribeMapsAuthFailure,
+} from './mapsAuth';
 
 const fallback = new FallbackMapProvider();
 const MapContext = createContext<MapProvider | null>(null);
@@ -12,7 +17,16 @@ export function MapsProvider({
   children: ReactNode;
   provider?: MapProvider;
 }) {
-  const value = useMemo(() => provider ?? createMapProvider(), [provider]);
+  const [authFailed, setAuthFailed] = useState(isMapsAuthFailed);
+  useEffect(() => {
+    installMapsAuthFailureHook();
+    return subscribeMapsAuthFailure(() => setAuthFailed(true));
+  }, []);
+  const value = useMemo(() => {
+    if (provider) return provider;
+    if (authFailed) return fallback;
+    return createMapProvider();
+  }, [provider, authFailed]);
   return <MapContext.Provider value={value}>{children}</MapContext.Provider>;
 }
 

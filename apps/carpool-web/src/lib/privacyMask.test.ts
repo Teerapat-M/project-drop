@@ -9,7 +9,7 @@ const trip: TripCard = {
   vehicle_type: 'sedan',
   car_icon: 'sedan',
   route_km: 12,
-  depart_at: '2026-12-01T08:00:00Z',
+  depart_at: '2027-03-01T08:00:00Z',
   status: 'open',
   pickup_label: 'บ้านเลขที่ 9, คลองเตย, กรุงเทพมหานคร',
   dest_label: 'อยุธยา',

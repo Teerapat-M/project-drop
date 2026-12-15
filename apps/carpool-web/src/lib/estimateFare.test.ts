@@ -63,6 +63,17 @@ describe('estimateViewerFare (computeFare, viewer occupies one more seat)', () =
     expect(previewMainFare.length).toBe(2);
   });
 
+  it('shows the highest satang share for 560 ÷ 3 (186.67, not 186.66)', () => {
+    const est = estimateViewerFare({
+      mainRouteKm: 80,
+      kind: 'taxi',
+      bookedPassengerCount: 2,
+    });
+    expect(est.payerCount).toBe(3);
+    expect(est.totalThb).toBe(560);
+    expect(est.amountThb).toBe(186.67);
+  });
+
   it('builds booked count from open+booked seats, ignoring empty open ones', () => {
     const est = estimateViewerFareFromSeats({
       mainRouteKm: 12,

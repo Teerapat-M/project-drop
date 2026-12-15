@@ -19,6 +19,17 @@ describe('FareSummary', () => {
     expect(screen.getByTestId('amount-C')).toHaveTextContent('28 ฿');
     expect(screen.getByTestId('detour-B')).toHaveTextContent('21');
     expect(screen.getByText(/รวม 105 ฿/)).toBeInTheDocument();
+    expect(screen.getByTestId('fare-total')).not.toHaveTextContent('ตัวอย่าง');
+  });
+
+  it('shows · ตัวอย่าง only when sample is on', () => {
+    const result = computeFare({
+      vehicle: 'taxi',
+      mainRouteKm: 12,
+      seats: FARE_TAXI_SEATS,
+    });
+    render(<FareSummary result={result} labels={labels} kind="taxi" sample />);
+    expect(screen.getByTestId('fare-total')).toHaveTextContent('รวม 105 ฿ · ตัวอย่าง');
   });
 
   it('renders private 21 / 42 / 21 / 21 with cost-sharing label', () => {

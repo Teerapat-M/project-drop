@@ -1,6 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { ErrorBoundary, MapCrashFallback } from '../components/ErrorBoundary';
 import type { LatLng, MapInstance, MarkerInstance } from './MapProvider';
 import { useMapProvider } from './MapsProvider';
+
+function warnMap(where: string, err: unknown): void {
+  console.warn(`[MapView] ${where}`, err);
+}
 
 type MarkerSpec = {
   id: string;
@@ -30,7 +36,16 @@ type Props = {
   className?: string;
 };
 
-export function MapView({
+export function MapView(props: Props) {
+  const location = useLocation();
+  return (
+    <ErrorBoundary fallback={<MapCrashFallback />} resetKey={location.key}>
+      <MapCanvas {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function MapCanvas({
   center,
   path,
   encodedPolyline,
@@ -41,6 +56,8 @@ export function MapView({
   className,
 }: Props) {
   const provider = useMapProvider();
+  const [crash, setCrash] = useState<Error | null>(null);
+  if (crash) throw crash;
   const hostRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapInstance | null>(null);
   const markerRef = useRef<Map<string, MarkerInstance>>(new Map());
@@ -88,23 +105,33 @@ export function MapView({
     const el = hostRef.current;
     if (!el || !provider.available) return;
     let dead = false;
-    void provider.load().then(() => {
-      if (dead || !hostRef.current) return;
-      const map = provider.renderMap(hostRef.current, {
-        center: centerRef.current,
-        path: pathRef.current,
-        encodedPolyline: polyRef.current,
-        interactive: interactiveRef.current,
-        onClick: (coord) => clickRef.current?.(coord),
+    void provider
+      .load()
+      .then(() => {
+        if (dead || !hostRef.current || !provider.available) return;
+        try {
+          const map = provider.renderMap(hostRef.current, {
+            center: centerRef.current,
+            path: pathRef.current,
+            encodedPolyline: polyRef.current,
+            interactive: interactiveRef.current,
+            onClick: (coord) => clickRef.current?.(coord),
+          });
+          mapRef.current = map;
+          const initialPath = pathRef.current;
+          const fitPts = fitPoints(initialPath, markersRef.current);
+          if (fitToPath && fitPts.length >= 2) {
+            map.fitBounds(fitPts);
+          }
+          syncMarkers(map);
+        } catch (err) {
+          warnMap('renderMap', err);
+          setCrash(err instanceof Error ? err : new Error(String(err)));
+        }
+      })
+      .catch((err) => {
+        warnMap('load', err);
       });
-      mapRef.current = map;
-      const initialPath = pathRef.current;
-      const fitPts = fitPoints(initialPath, markersRef.current);
-      if (fitToPath && fitPts.length >= 2) {
-        map.fitBounds(fitPts);
-      }
-      syncMarkers(map);
-    });
     return () => {
       dead = true;
       markerRef.current.forEach((m) => m.destroy());
@@ -117,20 +144,33 @@ export function MapView({
   useEffect(() => {
     const fitPts = fitPoints(path, markers);
     if (fitToPath && fitPts.length >= 2) return;
-    mapRef.current?.setCenter(center);
+    try {
+      mapRef.current?.setCenter(center);
+    } catch (err) {
+      warnMap('setCenter', err);
+    }
   }, [center, fitToPath, path, markers]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.setPath(path ?? [], encodedPolyline);
-    const fitPts = fitPoints(path, markers);
-    if (fitToPath && fitPts.length >= 2) map.fitBounds(fitPts);
+    try {
+      map.setPath(path ?? [], encodedPolyline);
+      const fitPts = fitPoints(path, markers);
+      if (fitToPath && fitPts.length >= 2) map.fitBounds(fitPts);
+    } catch (err) {
+      warnMap('setPath', err);
+    }
   }, [path, encodedPolyline, fitToPath, markers]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (map) syncMarkers(map);
+    if (!map) return;
+    try {
+      syncMarkers(map);
+    } catch (err) {
+      warnMap('syncMarkers', err);
+    }
   }, [markers, provider]);
 
   return <div ref={hostRef} className={className} data-testid="map-view" />;

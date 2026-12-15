@@ -1,8 +1,9 @@
 -- Catalog + behavioral RLS for 20261118100000_carpool.sql,
 -- 20261118120000_carpool_trip_stops.sql, 20261118130000_carpool_taxi_trunk.sql,
 -- 20261118140000_carpool_c24_lows.sql,
--- 20261118150000_carpool_c25_drop_admin_geo_reqs.sql, and
--- 20261125120000_carpool_web_finish.sql.
+-- 20261118150000_carpool_c25_drop_admin_geo_reqs.sql,
+-- 20261125120000_carpool_web_finish.sql, and
+-- 20261214120000_carpool_depart_future.sql.
 -- Taxi-trunk backfill (legacy 100×50×50) runs in run-carpool-rls.sh around
 -- that migration, via carpool_taxi_trunk_seed.sql / carpool_taxi_trunk_backfill.sql.
 -- CI: supabase/tests/run-carpool-rls.sh (shim + profiles + carpool on ephemeral Postgres).
@@ -89,6 +90,19 @@ begin
   if has_function_privilege('anon', 'public.carpool_trips_taxi_trunk()', 'EXECUTE')
      or has_function_privilege('authenticated', 'public.carpool_trips_taxi_trunk()', 'EXECUTE') then
     raise exception 'anon/authenticated must not EXECUTE public.carpool_trips_taxi_trunk()';
+  end if;
+  if has_function_privilege('anon', 'private.carpool_reject_past_depart()', 'EXECUTE')
+     or has_function_privilege('authenticated', 'private.carpool_reject_past_depart()', 'EXECUTE') then
+    raise exception 'anon/authenticated must not EXECUTE private.carpool_reject_past_depart()';
+  end if;
+  if exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'private'
+      and p.proname = 'carpool_reject_past_depart'
+      and p.prosecdef
+  ) then
+    raise exception 'carpool_reject_past_depart must not be SECURITY DEFINER';
   end if;
 end $$;
 
@@ -3847,12 +3861,204 @@ begin
 end $$;
 commit;
 
+-- Past depart_at: reject insert / depart_at-changing update; keep existing
+-- past rows; discover hides them.
+do $$
+declare
+  uid uuid;
+  trip uuid;
+  n int;
+  msg text;
+begin
+  select id into uid from tests.ids where k = 'owner';
+
+  begin
+    insert into public.carpool_trips (
+      owner_id, kind, vehicle_type, car_icon,
+      trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+      pickup_label, pickup_lat, pickup_lng,
+      dest_label, dest_lat, dest_lng, depart_at, status
+    ) values (
+      uid, 'private', 'sedan', 'sedan',
+      100, 50, 50, 12,
+      'กรุงเทพฯ', 13.75, 100.5,
+      'อยุธยา', 14.35, 100.57, now() - interval '1 hour', 'open'
+    );
+    raise exception 'expected past depart insert reject';
+  exception
+    when others then
+      msg := sqlerrm;
+      if sqlstate <> '22007' or msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
+        raise exception 'past insert: % %', sqlstate, msg;
+      end if;
+  end;
+  perform tests.ok('insert past depart_at raises Thai');
+
+  insert into public.carpool_trips (
+    owner_id, kind, vehicle_type, car_icon,
+    trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+    pickup_label, pickup_lat, pickup_lng,
+    dest_label, dest_lat, dest_lng, depart_at, status
+  ) values (
+    uid, 'private', 'sedan', 'sedan',
+    100, 50, 50, 12,
+    'กรุงเทพฯ', 13.75, 100.5,
+    'อยุธยา', 14.35, 100.57, now() + interval '22 day', 'open'
+  ) returning id into trip;
+  begin
+    update public.carpool_trips
+       set depart_at = now() - interval '1 hour'
+     where id = trip;
+    raise exception 'expected past depart update reject';
+  exception
+    when others then
+      msg := sqlerrm;
+      if sqlstate <> '22007' or msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
+        raise exception 'past update: % %', sqlstate, msg;
+      end if;
+  end;
+  perform tests.ok('update depart_at into the past raises Thai');
+
+  perform set_config('session_replication_role', 'replica', true);
+  insert into public.carpool_trips (
+    owner_id, kind, vehicle_type, car_icon,
+    trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+    pickup_label, pickup_lat, pickup_lng,
+    dest_label, dest_lat, dest_lng, depart_at, status
+  ) values (
+    uid, 'private', 'sedan', 'sedan',
+    100, 50, 50, 12,
+    'กรุงเทพฯ', 13.75, 100.5,
+    'อยุธยา', 14.35, 100.57, now() - interval '2 hour', 'open'
+  ) returning id into trip;
+  perform set_config('session_replication_role', 'origin', true);
+
+  update public.carpool_trips
+     set pickup_label = 'กรุงเทพมหานคร'
+   where id = trip;
+  if not found then
+    raise exception 'existing past row should still update other columns';
+  end if;
+  perform tests.ok('existing past row can update other columns');
+
+  perform tests.login(uid);
+  set local role authenticated;
+  select count(*) into n
+    from public.carpool_discover_trips() d
+   where d.id = trip;
+  reset role;
+  if n <> 0 then
+    raise exception 'discover must hide past depart_at, got %', n;
+  end if;
+  perform tests.ok('discover excludes past depart_at');
+
+  begin
+    insert into public.carpool_trips (
+      owner_id, kind, vehicle_type, car_icon,
+      trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+      pickup_label, pickup_lat, pickup_lng,
+      dest_label, dest_lat, dest_lng, depart_at, status
+    ) values (
+      uid, 'private', 'sedan', 'sedan',
+      100, 50, 50, 12,
+      'กรุงเทพฯ', 13.75, 100.5,
+      'อยุธยา', 14.35, 100.57, 'infinity'::timestamptz, 'open'
+    );
+    raise exception 'expected infinity depart reject';
+  exception
+    when others then
+      msg := sqlerrm;
+      if sqlstate <> '22007' or msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
+        raise exception 'infinity insert: % %', sqlstate, msg;
+      end if;
+  end;
+  perform tests.ok('infinity depart_at raises 22007');
+
+  begin
+    insert into public.carpool_trips (
+      owner_id, kind, vehicle_type, car_icon,
+      trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+      pickup_label, pickup_lat, pickup_lng,
+      dest_label, dest_lat, dest_lng, depart_at, status
+    ) values (
+      uid, 'private', 'sedan', 'sedan',
+      100, 50, 50, 12,
+      'กรุงเทพฯ', 13.75, 100.5,
+      'อยุธยา', 14.35, 100.57, '-infinity'::timestamptz, 'open'
+    );
+    raise exception 'expected -infinity depart reject';
+  exception
+    when others then
+      msg := sqlerrm;
+      if sqlstate <> '22007' or msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
+        raise exception '-infinity insert: % %', sqlstate, msg;
+      end if;
+  end;
+  perform tests.ok('-infinity depart_at raises 22007');
+
+  perform set_config('session_replication_role', 'replica', true);
+  insert into public.carpool_trips (
+    owner_id, kind, vehicle_type, car_icon,
+    trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+    pickup_label, pickup_lat, pickup_lng,
+    dest_label, dest_lat, dest_lng, depart_at, status
+  ) values (
+    uid, 'private', 'sedan', 'sedan',
+    100, 50, 50, 12,
+    'กรุงเทพฯ', 13.75, 100.5,
+    'อยุธยา', 14.35, 100.57, 'infinity'::timestamptz, 'open'
+  ) returning id into trip;
+  perform set_config('session_replication_role', 'origin', true);
+
+  update public.carpool_trips
+     set pickup_label = 'กรุงเทพมหานคร'
+   where id = trip;
+  if not found then
+    raise exception 'legacy infinity row should still update other columns';
+  end if;
+  perform tests.ok('legacy infinity row can update other columns');
+
+  perform private.carpool_refresh_status(trip);
+  if not exists (
+    select 1 from public.carpool_trips t
+     where t.id = trip and t.status in ('open', 'full')
+  ) then
+    raise exception 'legacy infinity row should still status-refresh';
+  end if;
+  perform tests.ok('legacy infinity row can status-refresh');
+
+  insert into public.carpool_trips (
+    owner_id, kind, vehicle_type, car_icon,
+    trunk_w_cm, trunk_h_cm, trunk_l_cm, route_km,
+    pickup_label, pickup_lat, pickup_lng,
+    dest_label, dest_lat, dest_lng, depart_at, status
+  ) values (
+    uid, 'private', 'sedan', 'sedan',
+    100, 50, 50, 12,
+    'กรุงเทพฯ', 13.75, 100.5,
+    'อยุธยา', 14.35, 100.57, now() + interval '23 day', 'open'
+  ) returning id into trip;
+  begin
+    update public.carpool_trips
+       set depart_at = 'infinity'::timestamptz
+     where id = trip;
+    raise exception 'expected infinity depart_at update reject';
+  exception
+    when others then
+      msg := sqlerrm;
+      if sqlstate <> '22007' or msg not like '%เวลาออกเดินทางต้องเป็นอนาคต%' then
+        raise exception 'infinity update: % %', sqlstate, msg;
+      end if;
+  end;
+  perform tests.ok('setting depart_at to infinity is still rejected');
+end $$;
+
 do $$
 declare
   n int;
 begin
   select count(*) into n from tests.passed;
-  if n < 93 then
+  if n < 102 then
     raise exception 'too few behavioral RLS cases: %', n;
   end if;
   raise notice 'carpool behavioral RLS cases passed: %', n;

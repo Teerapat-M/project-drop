@@ -18,6 +18,11 @@ import {
   kmFromMeters,
   secondsFromDuration,
 } from './googleMapsApi';
+import { installMapsAuthFailureHook, isMapsAuthFailed, markMapsAuthFailed } from './mapsAuth';
+
+function warnMaps(where: string, err: unknown): void {
+  console.warn(`[maps] ${where}`, err);
+}
 
 type Listener = { remove: () => void };
 
@@ -144,13 +149,18 @@ function clickCoord(event: { latLng?: { lat: () => number; lng: () => number } }
 }
 
 export class GoogleMapProvider implements MapProvider {
-  readonly available = true;
   private readonly tokens = new Map<string, unknown>();
   private placesHost: HTMLElement | null = null;
 
   constructor(private readonly apiKey: string) {}
 
+  get available(): boolean {
+    return !isMapsAuthFailed();
+  }
+
   async load(): Promise<void> {
+    installMapsAuthFailureHook();
+    if (isMapsAuthFailed()) return;
     if ((window as GoogleWindow).google?.maps?.Map) return;
     if (loadPromise) return loadPromise;
     loadPromise = new Promise<void>((resolve, reject) => {
@@ -163,10 +173,16 @@ export class GoogleMapProvider implements MapProvider {
       script.async = true;
       w.__carpoolMapsReady = () => {
         delete w.__carpoolMapsReady;
+        if (isMapsAuthFailed()) {
+          loadPromise = null;
+          resolve();
+          return;
+        }
         resolve();
       };
       script.onerror = () => {
         loadPromise = null;
+        markMapsAuthFailed();
         reject(new Error('โหลด Google Maps ไม่สำเร็จ'));
       };
       document.head.append(script);
@@ -202,8 +218,10 @@ export class GoogleMapProvider implements MapProvider {
   ): Promise<AutocompletePrediction[]> {
     const q = query.trim();
     if (q.length < MIN_AUTOCOMPLETE_CHARS) return [];
-    await this.load();
-    const maps = gmaps();
+    try {
+      await this.load();
+      if (isMapsAuthFailed()) return [];
+      const maps = gmaps();
     const Suggestion = maps.places?.AutocompleteSuggestion;
     const circleBias = bias
       ? {
@@ -250,11 +268,17 @@ export class GoogleMapProvider implements MapProvider {
         },
       );
     });
+    } catch (err) {
+      warnMaps('autocomplete', err);
+      return [];
+    }
   }
 
   async placeDetails(placeId: string, sessionToken: string): Promise<PickedPlace> {
-    await this.load();
-    const maps = gmaps();
+    try {
+      await this.load();
+      if (isMapsAuthFailed()) return { ...FALLBACK_ORIGIN, address: '' };
+      const maps = gmaps();
     const Place = maps.places?.Place;
     if (Place) {
       const place = new Place({ id: placeId });
@@ -289,11 +313,17 @@ export class GoogleMapProvider implements MapProvider {
         },
       );
     });
+    } catch (err) {
+      warnMaps('placeDetails', err);
+      return { ...FALLBACK_ORIGIN, address: '' };
+    }
   }
 
   async reverseGeocode(coord: LatLng): Promise<string> {
-    await this.load();
-    const maps = gmaps();
+    try {
+      await this.load();
+      if (isMapsAuthFailed()) return '';
+      const maps = gmaps();
     const geocoder = new maps.Geocoder();
     const req = { location: coord, language: 'th', region: 'TH' };
     const result = geocoder.geocode(req);
@@ -310,9 +340,14 @@ export class GoogleMapProvider implements MapProvider {
         resolve(results[0].formatted_address ?? '');
       });
     });
+    } catch (err) {
+      warnMaps('reverseGeocode', err);
+      return '';
+    }
   }
 
   async route(points: readonly LatLng[]): Promise<RouteResult> {
+    if (isMapsAuthFailed() || points.length < 2) return { distanceKm: 0 };
     const body = buildComputeRoutesBody(points);
     try {
       const res = await fetch(ROUTES_URL, {
@@ -341,146 +376,233 @@ export class GoogleMapProvider implements MapProvider {
           };
         }
       }
-    } catch {
-      // CORS / network — fall through to DirectionsService
+    } catch (err) {
+      warnMaps('routesApi', err);
     }
     return this.directionsFallback(points);
   }
 
   private async directionsFallback(points: readonly LatLng[]): Promise<RouteResult> {
-    await this.load();
-    const maps = gmaps();
-    const Service = maps.DirectionsService;
-    if (!Service || points.length < 2) return { distanceKm: 0 };
-    const origin = points[0];
-    const destination = points[points.length - 1];
-    const waypoints = points.slice(1, -1).map((p) => ({ location: p, stopover: true }));
-    return new Promise((resolve) => {
-      new Service().route(
-        {
-          origin,
-          destination,
-          waypoints,
-          travelMode: maps.TravelMode?.DRIVING ?? 'DRIVING',
-          language: 'th',
-          region: 'TH',
-        },
-        (res, status) => {
-          if (status !== (maps.DirectionsStatus?.OK ?? 'OK') || !res?.routes?.[0]) {
-            resolve({ distanceKm: 0 });
-            return;
-          }
-          const r = res.routes[0];
-          const meters = (r.legs ?? []).reduce((sum, leg) => sum + (leg.distance?.value ?? 0), 0);
-          const seconds = (r.legs ?? []).reduce((sum, leg) => sum + (leg.duration?.value ?? 0), 0);
-          const poly = r.overview_polyline;
-          const encoded = typeof poly === 'string' ? poly : poly?.points;
-          resolve({
-            distanceKm: kmFromMeters(meters),
-            durationSeconds: seconds || undefined,
-            encodedPolyline: encoded,
-          });
-        },
-      );
-    });
+    try {
+      await this.load();
+      if (isMapsAuthFailed()) return { distanceKm: 0 };
+      const maps = gmaps();
+      const Service = maps.DirectionsService;
+      if (!Service || points.length < 2) return { distanceKm: 0 };
+      const origin = points[0];
+      const destination = points[points.length - 1];
+      const waypoints = points.slice(1, -1).map((p) => ({ location: p, stopover: true }));
+      return new Promise((resolve) => {
+        try {
+          new Service().route(
+            {
+              origin,
+              destination,
+              waypoints,
+              travelMode: maps.TravelMode?.DRIVING ?? 'DRIVING',
+              language: 'th',
+              region: 'TH',
+            },
+            (res, status) => {
+              if (status !== (maps.DirectionsStatus?.OK ?? 'OK') || !res?.routes?.[0]) {
+                resolve({ distanceKm: 0 });
+                return;
+              }
+              const r = res.routes[0];
+              const meters = (r.legs ?? []).reduce((sum, leg) => sum + (leg.distance?.value ?? 0), 0);
+              const seconds = (r.legs ?? []).reduce((sum, leg) => sum + (leg.duration?.value ?? 0), 0);
+              const poly = r.overview_polyline;
+              const encoded = typeof poly === 'string' ? poly : poly?.points;
+              resolve({
+                distanceKm: kmFromMeters(meters),
+                durationSeconds: seconds || undefined,
+                encodedPolyline: encoded,
+              });
+            },
+          );
+        } catch (err) {
+          warnMaps('directionsRoute', err);
+          resolve({ distanceKm: 0 });
+        }
+      });
+    } catch (err) {
+      warnMaps('directionsFallback', err);
+      return { distanceKm: 0 };
+    }
   }
 
   renderMap(container: HTMLElement, options: MapRenderOptions): MapInstance {
-    const maps = gmaps();
-    const listeners: Listener[] = [];
-    const map = new maps.Map(container, {
-      center: options.center,
-      zoom: options.zoom ?? 14,
-      disableDefaultUI: true,
-      zoomControl: options.interactive !== false,
-      gestureHandling: options.interactive === false ? 'none' : 'greedy',
-      clickableIcons: false,
-      mapTypeControl: false,
-      streetViewControl: false,
-      fullscreenControl: false,
-    });
-    let line: GPolyline | null = null;
-    const setPath = (points: readonly LatLng[], encodedPolyline?: string) => {
-      const decoded =
-        encodedPolyline && maps.geometry?.encoding?.decodePath
-          ? maps.geometry.encoding.decodePath(encodedPolyline)
-          : [...points];
-      if (!line) {
-        line = new maps.Polyline({
-          map,
-          path: decoded,
-          strokeColor: '#141414',
-          strokeWeight: 4,
-        });
-      } else {
-        line.setPath(decoded);
+    const inert = (): MapInstance => {
+      container.replaceChildren();
+      const note = document.createElement('div');
+      note.className = 'map-placeholder';
+      note.textContent = 'แผนที่ไม่พร้อมใช้งาน · ระบบจะคำนวณระยะอ้อมให้';
+      container.append(note);
+      return {
+        native: null as unknown as GMap,
+        setCenter: () => undefined,
+        setPath: () => undefined,
+        fitBounds: () => undefined,
+        destroy: () => {
+          container.replaceChildren();
+        },
+      } as NativeMap;
+    };
+    if (isMapsAuthFailed()) return inert();
+    try {
+      const maps = gmaps();
+      if (!maps?.Map || !maps.Polyline) return inert();
+      const listeners: Listener[] = [];
+      const map = new maps.Map(container, {
+        center: options.center,
+        zoom: options.zoom ?? 14,
+        disableDefaultUI: true,
+        zoomControl: options.interactive !== false,
+        gestureHandling: options.interactive === false ? 'none' : 'greedy',
+        clickableIcons: false,
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: false,
+      });
+      let line: GPolyline | null = null;
+      const setPath = (points: readonly LatLng[], encodedPolyline?: string) => {
+        if (isMapsAuthFailed()) return;
+        try {
+          let decoded: LatLng[] = [...points];
+          try {
+            if (encodedPolyline && maps.geometry?.encoding?.decodePath) {
+              decoded = maps.geometry.encoding.decodePath(encodedPolyline) ?? decoded;
+            }
+          } catch (err) {
+            warnMaps('decodePath', err);
+            decoded = [...points];
+          }
+          if (!decoded.length) return;
+          if (!line) {
+            line = new maps.Polyline({
+              map,
+              path: decoded,
+              strokeColor: '#141414',
+              strokeWeight: 4,
+            });
+          } else {
+            line.setPath?.(decoded);
+          }
+        } catch (err) {
+          warnMaps('setPath', err);
+          try {
+            line?.setMap(null);
+          } catch (inner) {
+            warnMaps('setPath.clear', inner);
+          }
+          line = null;
+        }
+      };
+      if (options.path?.length) setPath(options.path, options.encodedPolyline);
+      if (options.onClick) {
+        listeners.push(
+          maps.event.addListener(map, 'click', ((event: { latLng?: { lat: () => number; lng: () => number } }) => {
+            const coord = clickCoord(event);
+            if (coord) options.onClick?.(coord);
+          }) as (...args: never[]) => void),
+        );
       }
-    };
-    if (options.path?.length) setPath(options.path, options.encodedPolyline);
-    if (options.onClick) {
-      listeners.push(
-        maps.event.addListener(map, 'click', ((event: { latLng?: { lat: () => number; lng: () => number } }) => {
-          const coord = clickCoord(event);
-          if (coord) options.onClick?.(coord);
-        }) as (...args: never[]) => void),
-      );
+      const inst: NativeMap = {
+        native: map,
+        setCenter: (coord) => {
+          try {
+            map.setCenter(coord);
+          } catch (err) {
+            warnMaps('setCenter', err);
+          }
+        },
+        setPath,
+        fitBounds: (points) => {
+          try {
+            const Bounds = maps.LatLngBounds;
+            if (!Bounds || points.length < 2 || !map.fitBounds) return;
+            const bounds = new Bounds();
+            for (const p of points) bounds.extend(p);
+            map.fitBounds(bounds);
+          } catch (err) {
+            warnMaps('fitBounds', err);
+          }
+        },
+        destroy: () => {
+          listeners.forEach((l) => l.remove());
+          try {
+            line?.setMap(null);
+          } catch (err) {
+            warnMaps('destroy.line', err);
+          }
+          container.replaceChildren();
+        },
+      };
+      return inst;
+    } catch (err) {
+      warnMaps('renderMap', err);
+      markMapsAuthFailed();
+      return inert();
     }
-    const inst: NativeMap = {
-      native: map,
-      setCenter: (coord) => map.setCenter(coord),
-      setPath,
-      fitBounds: (points) => {
-        const Bounds = maps.LatLngBounds;
-        if (!Bounds || points.length < 2 || !map.fitBounds) return;
-        const bounds = new Bounds();
-        for (const p of points) bounds.extend(p);
-        map.fitBounds(bounds);
-      },
-      destroy: () => {
-        listeners.forEach((l) => l.remove());
-        line?.setMap(null);
-        container.replaceChildren();
-      },
-    };
-    return inst;
   }
 
   renderMarker(map: MapInstance, options: MarkerRenderOptions): MarkerInstance {
-    const maps = gmaps();
-    const native = (map as NativeMap).native;
-    const dropoff = options.kind === 'dropoff';
-    const marker = new maps.Marker({
-      map: native,
-      position: options.position,
-      draggable: options.draggable === true,
-      title: options.label,
-      zIndex: dropoff ? 1000 : undefined,
-      icon: dropoff
-        ? {
-            path: 0,
-            scale: 10,
-            fillColor: '#e85d04',
-            fillOpacity: 1,
-            strokeColor: '#fff',
-            strokeWeight: 2,
-          }
-        : undefined,
-      label: dropoff ? { text: 'ลง', color: '#fff', fontSize: '11px', fontWeight: '700' } : undefined,
-    });
-    let drag: Listener | null = null;
-    if (options.onDragEnd) {
-      drag = maps.event.addListener(marker, 'dragend', (() => {
-        const pos = (marker as GMarker & { getPosition?: () => { lat: () => number; lng: () => number } }).getPosition?.();
-        if (pos) options.onDragEnd?.(asLatLng(pos));
-      }) as (...args: never[]) => void);
-    }
-    return {
-      setPosition: (coord) => marker.setPosition(coord),
-      destroy: () => {
-        drag?.remove();
-        marker.setMap(null);
-      },
+    const noop: MarkerInstance = {
+      setPosition: () => undefined,
+      destroy: () => undefined,
     };
+    if (isMapsAuthFailed()) return noop;
+    try {
+      const maps = gmaps();
+      const native = (map as NativeMap).native;
+      if (!maps?.Marker || !native) return noop;
+      const dropoff = options.kind === 'dropoff';
+      const marker = new maps.Marker({
+        map: native,
+        position: options.position,
+        draggable: options.draggable === true,
+        title: options.label,
+        zIndex: dropoff ? 1000 : undefined,
+        icon: dropoff
+          ? {
+              path: 0,
+              scale: 10,
+              fillColor: '#e85d04',
+              fillOpacity: 1,
+              strokeColor: '#fff',
+              strokeWeight: 2,
+            }
+          : undefined,
+        label: dropoff ? { text: 'ลง', color: '#fff', fontSize: '11px', fontWeight: '700' } : undefined,
+      });
+      let drag: Listener | null = null;
+      if (options.onDragEnd) {
+        drag = maps.event.addListener(marker, 'dragend', (() => {
+          const pos = (marker as GMarker & { getPosition?: () => { lat: () => number; lng: () => number } }).getPosition?.();
+          if (pos) options.onDragEnd?.(asLatLng(pos));
+        }) as (...args: never[]) => void);
+      }
+      return {
+        setPosition: (coord) => {
+          try {
+            marker.setPosition(coord);
+          } catch (err) {
+            warnMaps('marker.setPosition', err);
+          }
+        },
+        destroy: () => {
+          drag?.remove();
+          try {
+            marker.setMap(null);
+          } catch (err) {
+            warnMaps('marker.destroy', err);
+          }
+        },
+      };
+    } catch (err) {
+      warnMaps('renderMarker', err);
+      return noop;
+    }
   }
 }
 

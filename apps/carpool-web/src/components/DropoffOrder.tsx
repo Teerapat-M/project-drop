@@ -9,6 +9,7 @@ type Props = {
   stops: Stop[];
   driverView?: boolean;
   youId?: string | null;
+  sample?: boolean;
 };
 
 export function DropoffOrder({
@@ -18,6 +19,7 @@ export function DropoffOrder({
   stops,
   driverView = false,
   youId,
+  sample = false,
 }: Props) {
   const byId = Object.fromEntries(stops.map((s) => [s.id, s.label]));
   const mark = (id: string, label: string) => (id === youId ? `${label} (คุณ)` : label);
@@ -32,7 +34,7 @@ export function DropoffOrder({
       <h1 className="page-title" style={{ fontSize: 22 }}>
         {driverView ? 'แบบคนขับแท็กซี่' : 'สรุปทริปผู้โดยสาร'}
       </h1>
-      <p className="lede">ลำดับลงที่ระยะทางรวมสั้นที่สุด · ตัวอย่าง</p>
+      <p className="lede">ลำดับลงที่ระยะทางรวมสั้นที่สุด{sample ? ' · ตัวอย่าง' : ''}</p>
       <div className="card map-placeholder" data-testid="map-placeholder">
         แผนที่ลำดับลงรถ (ตามเส้นทางหลัก)
         <p className="order-chain" data-testid="order-chain">
