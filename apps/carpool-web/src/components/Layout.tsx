@@ -65,7 +65,7 @@ export function Layout() {
           ประวัติทริป
         </NavLink>
         <span style={{ marginLeft: 'auto' }} />
-        <NavLink to="/features" className="nav-link tap-target">
+        <NavLink to="/features" className="nav-link tap-target" data-testid="nav-features">
           ฟีเจอร์และไอเดีย
         </NavLink>
         <button
@@ -111,6 +111,9 @@ export function Layout() {
         ) : null}
         <NavLink to="/history" className="nav-link tap-target">
           ประวัติ
+        </NavLink>
+        <NavLink to="/features" className="nav-link tap-target" data-testid="nav-features-mobile">
+          ฟีเจอร์
         </NavLink>
         <NavLink to="/account" className="nav-link tap-target">
           บัญชี
